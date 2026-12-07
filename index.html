@@ -64,8 +64,26 @@
           <div><dt title="Apoapsis">Ap</dt><dd id="apsis-ap">â€”</dd></div>
           <div><dt title="Periapsis">Pe</dt><dd id="apsis-pe">â€”</dd></div>
         </dl>
+        <p id="node-hint" hidden>Click the orbit to place a node.</p>
       </section>
 
+      <div class="flight-sidebar">
+      <details id="node-editor" class="panel" open hidden>
+        <summary>Maneuver node</summary>
+        <div class="node-body">
+          <div class="node-step"><span>Step · m/s</span><div role="group" aria-label="Velocity step">
+            <button data-step="1" aria-pressed="false">1</button>
+            <button data-step="10" aria-pressed="true">10</button>
+            <button data-step="100" aria-pressed="false">100</button>
+          </div></div>
+          <div id="node-axes"></div>
+          <dl class="prediction">
+            <div><dt>Predicted Ap</dt><dd id="predicted-ap"></dd></div>
+            <div><dt>Predicted Pe</dt><dd id="predicted-pe"></dd></div>
+          </dl>
+          <div class="node-actions"><button id="circularize">Circularize Here</button><button id="delete-node">Delete Node</button></div>
+        </div>
+      </details>
       <section class="vehicle panel" aria-label="Vehicle status">
         <div class="panel-heading">
           <span>Stage <strong id="stage">1 / 2</strong></span>
@@ -86,11 +104,12 @@
           <button id="warp-up" type="button" aria-label="Increase time warp">+</button>
         </div>
       </section>
+      </div>
 
       <section class="flight-instruments" aria-label="Flight instruments">
         <div class="navball">
           <div class="nav-readout panel"><span id="nav-mode">Surface</span><output id="nav-speed">0 m/s</output></div>
-          <canvas id="attitude-ball" role="img" aria-label="Navball showing horizon, pitch ladder, and prograde and retrograde markers"></canvas>
+          <canvas id="attitude-ball" role="img" aria-label="Navball with horizon, pitch ladder, velocity markers and blue maneuver target"></canvas>
           <div class="nav-heading panel"><span>HDG</span> <output id="heading">090Â°</output></div>
         </div>
         <div class="sas-controls panel" role="group" aria-label="SAS hold modes">
@@ -98,12 +117,22 @@
           <button data-sas="stability" type="button" aria-pressed="true">Stability</button>
           <button data-sas="prograde" type="button" aria-pressed="false">Hold Prograde</button>
           <button data-sas="retrograde" type="button" aria-pressed="false">Hold Retrograde</button>
+          <button data-sas="maneuver" type="button" aria-pressed="false" hidden>Hold Maneuver</button>
         </div>
         <div class="velocity-controls panel" role="group" aria-label="Navball velocity reference">
           <button data-reference="auto" type="button" aria-pressed="true" title="Surface up to 40 km, then Orbit">Auto</button>
           <button data-reference="surface" type="button" aria-pressed="false">Surface</button>
           <button data-reference="orbit" type="button" aria-pressed="false">Orbit</button>
         </div>
+        <section id="burn-hud" class="panel" aria-label="Planned burn" hidden>
+          <div class="burn-heading">Remaining Δv <output id="burn-remaining"></output></div>
+          <dl>
+            <div><dt title="Full throttle with immediate stage transitions">Burn time · 100%</dt><dd id="burn-duration"></dd></div>
+            <div><dt>Node</dt><dd id="node-countdown"></dd></div>
+            <div><dt>Start burn</dt><dd id="burn-countdown"></dd></div>
+          </dl>
+          <button id="warp-burn">Warp to Burn</button>
+        </section>
       </section>
 
       <aside class="bindings panel" aria-label="Flight and camera controls">

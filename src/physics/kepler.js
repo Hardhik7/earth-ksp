@@ -35,6 +35,32 @@ function universalTerms(chi, { radius, alpha, a, b }) {
   return { u1, u2, u3, time: (radius * chi + b * u2 + a * u3) / rootMu, r: radius + b * u1 + a * u2 };
 }
 
+// Universal anomaly distributes samples around periapsis and gives each point
+// on the displayed conic an exact flight time, including between vertices.
+export function keplerArc(state, bound, outerRadius) {
+  const coefficients = universalCoefficients(state);
+  const { radius, alpha, b } = coefficients;
+  let end;
+  if (bound) {
+    end = 2 * Math.PI / Math.sqrt(alpha);
+  } else {
+    let low = 0;
+    let high = Math.sqrt(radius);
+    while (universalTerms(high, coefficients).r < outerRadius) high *= 2;
+    for (let i = 0; i < 52; i++) {
+      const mid = (low + high) / 2;
+      if (universalTerms(mid, coefficients).r < outerRadius) low = mid;
+      else high = mid;
+    }
+    end = high;
+  }
+  return fraction => {
+    const { u1, u2, time } = universalTerms(end * fraction, coefficients);
+    const g = (radius * u1 + b * u2) / rootMu;
+    return { position: add(scale(state.position, 1 - u2 / radius), scale(state.velocity, g)), time };
+  };
+}
+
 export function propagateKepler(state, duration) {
   const coefficients = universalCoefficients(state);
   const { radius, alpha } = coefficients;

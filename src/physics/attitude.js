@@ -16,8 +16,9 @@ export function steeringRate(state, commands, dt) {
   }
   if (length(input) || state.sasMode === 'stability') return scale(input, 0.52);
 
-  const velocity = referenceVelocity(state);
-  if (length(velocity) < 0.1) return vec();
+  const maneuver = state.sasMode === 'maneuver';
+  const velocity = maneuver ? state.maneuver?.remaining : referenceVelocity(state);
+  if (!velocity || length(velocity) < (maneuver ? 1e-8 : 0.1)) return vec();
   const target = scale(unit(velocity), state.sasMode === 'retrograde' ? -1 : 1);
   const { attitude: q } = state;
   const localTarget = rotate(target, { x: -q.x, y: -q.y, z: -q.z, w: q.w });

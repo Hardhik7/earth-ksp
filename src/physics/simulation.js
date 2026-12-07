@@ -1,5 +1,6 @@
 ﻿import { burnSegment } from '../rocket/propulsion.js';
 import { separate } from '../rocket/staging.js';
+import { burnSchedule } from '../rocket/burnTime.js';
 import { attachedDryMass } from '../rocket/vehicle.js';
 import { dragAcceleration, dynamicPressure } from './atmosphere.js';
 import { referenceVelocity, steeringRate, thrustAxis, velocityModeOf } from './attitude.js';
@@ -9,6 +10,7 @@ import { contactTime, impactPosition } from './events.js';
 import { gravity } from './gravity.js';
 import { inboundCrossingTime, propagateKepler } from './kepler.js';
 import { integrate } from './rk4.js';
+import { editNode, placeNode, recordImpulse } from './maneuver.js';
 import { altitudeOf, createState, elevation } from './state.js';
 import { add, dot, length, rotate, rotateLocal, scale, unit } from './vectors.js';
 
@@ -47,6 +49,11 @@ function advanceFlight(state, dt) {
     const contact = contactTime(start, end, duration, sample, epoch);
     const final = contact === null ? end : sample(contact);
     const remaining = segment.remaining(contact ?? duration);
+    if (state.maneuver && segment.thrust) {
+      const burnTime = contact ?? duration;
+      const midpoint = rotateLocal(state.attitude, state.angularVelocity, burnTime / 2);
+      state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), baseMass + start.fuel, burnTime);
+    }
     state.fuel[i] = remaining.fuel;
     state.solids[i] = remaining.solidFuel;
     state.position = final.position;
@@ -121,13 +128,28 @@ function coastDebris(debris, duration, epoch, vehicle) {
 }
 
 export function createSimulation(orbit = false, vehicle) {
-  const state = { ...createState(orbit, vehicle), maxQ: 0 };
+  const state = { ...createState(orbit, vehicle), maxQ: 0, maneuver: null };
   let rails = null;
   let enteredAtmosphere = false;
+  let burnWarpStop = null;
+
+  function armBurnWarp() {
+    const schedule = burnSchedule(state);
+    if (!schedule || schedule.remaining < 1e-8 || schedule.warpStop <= state.time || warpLimit() !== Infinity) return false;
+    burnWarpStop = schedule.warpStop;
+    return true;
+  }
 
   function applyCommands(commands) {
+    if ('nodeEpoch' in commands || commands.editNode || commands.deleteNode || commands.stage) burnWarpStop = null;
+    if ('nodeEpoch' in commands) state.maneuver = placeNode(state, commands.nodeEpoch) ?? state.maneuver;
+    if (state.maneuver && commands.editNode) state.maneuver = editNode(state.maneuver, commands.editNode);
+    if (commands.deleteNode) {
+      state.maneuver = null;
+      if (state.sasMode === 'maneuver') state.sasMode = 'stability';
+    }
     if (commands.toggleSas) state.sas = !state.sas;
-    if (commands.sasMode) {
+    if (commands.sasMode && (commands.sasMode !== 'maneuver' || state.maneuver)) {
       state.sas = true;
       state.sasMode = commands.sasMode;
     }
@@ -168,7 +190,7 @@ export function createSimulation(orbit = false, vehicle) {
       rails.entry = inboundCrossingTime(rails, boundary);
     }
     const entry = rails.epoch + rails.entry;
-    const end = Math.min(state.time + duration, entry);
+    const end = Math.min(state.time + duration, entry, burnWarpStop ?? Infinity);
     const dt = end - state.time;
     Object.assign(state, propagateKepler(rails, end - rails.epoch));
     if (dt > 0) {
@@ -177,6 +199,7 @@ export function createSimulation(orbit = false, vehicle) {
       for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle);
     }
     state.time = end;
+    if (end === burnWarpStop || end === entry) burnWarpStop = null;
     if (end === entry) {
       enteredAtmosphere = true;
       rails = null;
@@ -190,12 +213,13 @@ export function createSimulation(orbit = false, vehicle) {
     const stage = state.vehicle[i];
     const axis = rotate(thrustAxis, state.attitude);
     const speed = length(state.velocity);
-        const solidFuel = state.solids[i];
+    const solidFuel = state.solids[i];
     const maxThrust = state.crashed ? 0 : burnSegment(stage, 1, fuel, solidFuel, true).thrust;
     const { liquidThrust, solidThrust } = burnSegment(stage, state.throttle, fuel, solidFuel, state.solidLit);
     const capacity = stage.tank.capacity + (stage.booster?.capacity ?? 0);
     return {
       ...state,
+      burn: burnSchedule(state),
       position: { ...state.position },
       velocity: { ...state.velocity },
       attitude: { ...state.attitude },
@@ -221,7 +245,10 @@ export function createSimulation(orbit = false, vehicle) {
     };
   }
 
-  return { applyCommands, step, advanceRails, warpLimit, snapshot };
+  return { applyCommands, step, advanceRails, warpLimit, snapshot, armBurnWarp,
+    get burnWarpArmed() { return burnWarpStop !== null; },
+    cancelBurnWarp() { burnWarpStop = null; },
+  };
 }
 
 

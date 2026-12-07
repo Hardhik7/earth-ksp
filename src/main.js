@@ -7,12 +7,14 @@ import { createBuilder } from './ui/builder.js';
 import { mapFrame } from './render/trajectory.js';
 import { createControls } from './ui/controls.js';
 import { createHud } from './ui/hud.js';
+import { createManeuverEditor } from './ui/maneuverEditor.js';
 import { createNavball } from './ui/navball.js';
 import { createOrbitMap } from './ui/orbitMap.js';
 import { createEngineAudio } from './audio/engineAudio.js';
 import './ui/styles.css';
 import './ui/instruments.css';
 import './ui/builder.css';
+import './ui/maneuver.css';
 
 const warpRates = [1, 2, 4, 10, 50, 100, 1000];
 
@@ -51,6 +53,7 @@ function start() {
     toggleMap: () => { mapView = !mapView; },
     toggleMute: () => audio.setMuted(!audio.isMuted()),
     changeWarp: direction => {
+      simulation.cancelBurnWarp();
       const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
       warp = Math.min(warpRates[index], simulation.warpLimit());
     },
@@ -60,10 +63,23 @@ function start() {
   const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
   const navball = createNavball(document.getElementById('attitude-ball'));
   const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
+  function command(input) {
+    const armed = simulation.burnWarpArmed;
+    simulation.applyCommands(input);
+    if (armed && !simulation.burnWarpArmed) warp = 1;
+  }
+  const maneuverHud = createManeuverEditor(command, () => {
+    if (simulation.burnWarpArmed) {
+      simulation.cancelBurnWarp();
+      warp = 1;
+    } else if (simulation.armBurnWarp()) warp = warpRates.at(-1);
+  });
   function openFlight(nextOrbit) {
     vab.hidden = true;
     viewport.hidden = flight.hidden = false;
-    renderer ??= createRenderer(viewport);
+    renderer ??= createRenderer(viewport, epoch => {
+      if (mapView) command({ nodeEpoch: epoch });
+    });
     setStart(nextOrbit);
     flight.focus({ preventScroll: true });
   }
@@ -91,17 +107,23 @@ function start() {
     backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
-    simulation.applyCommands(commands);
+    command(commands);
+    if (simulation.burnWarpArmed && simulation.warpLimit(axes) !== Infinity) {
+      simulation.cancelBurnWarp();
+      warp = 1;
+    }
     warp = Math.min(warp, simulation.warpLimit(axes));
     const deadline = performance.now() + 7;
     let simulated = 0;
     while (!document.hidden && performance.now() < deadline) {
       if (warp > RAILS_WARP_THRESHOLD) {
         if (backlog < PHYSICS_STEP) break;
+        const armed = simulation.burnWarpArmed;
         const duration = simulation.advanceRails(PHYSICS_STEP * warp, axes);
         simulated += duration;
         backlog -= duration / warp;
-        if (duration < PHYSICS_STEP * warp - 1e-8) warp = RAILS_WARP_THRESHOLD;
+        if (armed && !simulation.burnWarpArmed) warp = 1;
+        else if (duration < PHYSICS_STEP * warp - 1e-8) warp = RAILS_WARP_THRESHOLD;
         warp = Math.min(warp, simulation.warpLimit(axes));
       } else {
         const cost = PHYSICS_STEP / warp;
@@ -117,6 +139,7 @@ function start() {
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
     renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1));
     mapHud(map, snapshot);
+    maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     navball(snapshot);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
   }

@@ -7,8 +7,9 @@ import { createEarth } from './earth.js';
 import { createRocketView } from './rocketView.js';
 import { createStars } from './stars.js';
 import { createTrajectory } from './trajectory.js';
+import { onMapClick } from './mapPicking.js';
 
-export function createRenderer(container) {
+export function createRenderer(container, placeNode) {
   const renderer = new WebGLRenderer({
     antialias: true,
     logarithmicDepthBuffer: true,
@@ -28,6 +29,18 @@ export function createRenderer(container) {
   const stars = createStars(scene);
   const trajectory = createTrajectory(scene);
   const projection = new Vector3();
+  let origin;
+  onMapClick(canvas, (x, y) => {
+    const rect = canvas.getBoundingClientRect();
+    const epoch = trajectory.pick(point => {
+      projection.set(point.x - origin.x, point.y - origin.y, point.z - origin.z).applyMatrix4(camera.matrixWorldInverse);
+      const depth = -projection.z;
+      if (depth < camera.near || depth > camera.far) return null;
+      projection.applyMatrix4(camera.projectionMatrix);
+      return { x: (projection.x + 1) * rect.width / 2, y: (1 - projection.y) * rect.height / 2, depth };
+    }, x - rect.left, y - rect.top);
+    if (epoch !== null) placeNode(epoch);
+  });
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
@@ -50,7 +63,9 @@ export function createRenderer(container) {
     earth(cameraPosition, snapshot.position, snapshot.time, sun.position);
     stars(snapshot.position, starDarkness);
     rocket(snapshot, sun.position, camera.position);
-    trajectory(map, snapshot.position);
+    origin = snapshot.position;
+    const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
+    trajectory.draw(map, snapshot, markerScale);
     renderer.render(scene, camera);
   }
 

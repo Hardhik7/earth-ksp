@@ -48,7 +48,7 @@ export function createNavball(canvas) {
     ctx.fillText(label, x, y);
   }
 
-  function marker(vector, sign, basis) {
+  function marker(vector, sign, basis, maneuver = false) {
     const [right, top, forward] = basis;
     const direction = scale(unit(vector), sign);
     const x = dot(direction, right);
@@ -60,9 +60,20 @@ export function createNavball(canvas) {
     ctx.save();
     ctx.translate(px, py);
     if (rear) ctx.globalAlpha = 0.62;
-    ctx.strokeStyle = '#dafa80';
+    ctx.strokeStyle = maneuver ? '#7bddff' : '#dafa80';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
+    if (maneuver) {
+      ctx.lineWidth = 2.6;
+      ctx.moveTo(0, -9);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(-8, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.arc(0, 0, 7, 0, 2 * Math.PI);
     for (let i = 0; i < 3; i++) {
       const a = i * Math.PI * 2 / 3 - Math.PI / 2 + (sign > 0 ? 0 : Math.PI);
@@ -134,6 +145,7 @@ export function createNavball(canvas) {
       marker(referenceVelocity, -1, [right, top, forward]);
       marker(referenceVelocity, 1, [right, top, forward]);
     }
+    if (snapshot.burn?.remaining > 1e-8) marker(snapshot.maneuver.remaining, 1, [right, top, forward], true);
     ctx.strokeStyle = '#ffd185';
     ctx.lineWidth = 2.1;
     ctx.beginPath();
