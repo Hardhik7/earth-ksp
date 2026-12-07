@@ -1,0 +1,12 @@
+export const EARTH_RADIUS = 6_371_000;
+export const EARTH_GM = 3.986004418e14;
+export const SURFACE_GRAVITY = 9.80665;
+export const KARMAN_ALTITUDE = 100_000;
+export const ATMOSPHERE_TOP = 140_000;
+export const SEA_LEVEL_DENSITY = 1.225;
+export const ATMOSPHERE_SCALE_HEIGHT = 8_500;
+export const PHYSICS_STEP = 1 / 60;
+export const RAILS_WARP_THRESHOLD = 4;
+export const SIDEREAL_DAY = 86_164.09053083288;
+export const EARTH_ROTATION_RATE = 2 * Math.PI / SIDEREAL_DAY;
+export const ORBIT_VELOCITY_ALTITUDE = 40_000;

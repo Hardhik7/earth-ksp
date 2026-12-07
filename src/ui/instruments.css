@@ -1,0 +1,112 @@
+[hidden] { display: none !important; }
+
+.apsides { margin-top: 10px; }
+.apsides dt, .map-pin { color: var(--mint); }
+.map-layer { position: absolute; inset: 0; }
+.map-pin {
+  position: absolute;
+  transform: translate(9px, -50%);
+  border: 1px solid #6dade47a;
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: #0b1923e8;
+  white-space: nowrap;
+  font: 10px ui-monospace, Consolas, monospace;
+}
+.map-pin::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -10px;
+  width: 5px;
+  height: 5px;
+  background: var(--mint);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+#map-pe { transform: translate(9px, 4px); }
+#map-pe::before { top: -5px; }
+#map-ship {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 1px solid #fff1cf;
+  background: #efb965;
+  box-shadow: 0 0 0 2px #091924;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.warp {
+  display: grid;
+  grid-template-columns: 25px 1fr 25px;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.warp button, .flight-instruments button {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #10232e;
+  color: var(--muted);
+}
+.warp button:hover, .flight-instruments button:hover { background: #294754; color: white; }
+.warp output { color: var(--accent); font: 650 12px ui-monospace, Consolas, monospace; }
+#warp-mode { color: var(--muted); font-size: 10px; }
+
+.flight-instruments {
+  --ball-size: clamp(124px, 24vh, 186px);
+  position: absolute;
+  left: 50%;
+  bottom: 69px;
+  transform: translateX(-50%);
+  width: var(--ball-size);
+}
+.navball { display: grid; justify-items: center; position: relative; }
+#attitude-ball {
+  display: block;
+  width: var(--ball-size);
+  height: var(--ball-size);
+  border-radius: 50%;
+  background: #0c1a24;
+  box-shadow: 0 4px 24px #0008, 0 0 0 1px #8babad6b;
+}
+.nav-readout, .nav-heading {
+  position: relative;
+  z-index: 1;
+  padding: 3px 9px;
+  font: 650 11px ui-monospace, Consolas, monospace;
+}
+.nav-readout { display: flex; gap: 6px; margin-bottom: -5px; }
+.nav-heading { margin-top: -6px; }
+.nav-readout span, .nav-heading span { color: var(--mint); font-size: 10px; }
+.sas-controls, .velocity-controls {
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+}
+.sas-controls { right: calc(100% + 10px); }
+.velocity-controls { left: calc(100% + 10px); }
+.flight-instruments button { text-align: left; padding: 4px 6px; font-size: 10px; white-space: nowrap; }
+.flight-instruments button[aria-pressed="true"] { background: #284754; border-color: #86d6c088; color: #dcfff5; }
+
+@media (max-width: 650px) {
+  .flight-instruments { --ball-size: min(clamp(106px, 21vh, 159px), calc(100vw - 214px)); bottom: 98px; }
+  .view-switch button { padding: 5px; }
+  .view-switch kbd, .camera-binding { display: none; }
+  .warp { margin-top: 8px; padding-top: 6px; }
+  .map-pin { font-size: 9px; }
+}
+
+@media (max-width: 360px) {
+  .flight-instruments { bottom: 117px; }
+}
+
+@media (max-height: 530px) and (min-width: 651px) {
+  .flight-instruments { --ball-size: 100px; bottom: 57px; }
+}

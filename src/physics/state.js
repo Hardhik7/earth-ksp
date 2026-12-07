@@ -1,0 +1,49 @@
+﻿import { EARTH_GM, EARTH_RADIUS } from './constants.js';
+import { stages } from '../rocket/parts.js';
+import { earthAngle, groundVelocity, rotateEarth } from './earthFrame.js';
+import { dot, length, sub, unit, vec } from './vectors.js';
+
+export const PAD_HEIGHT = 2;
+export const PAD_RADIUS = 44;
+export const PAD_ANCHOR = Object.freeze(vec(EARTH_RADIUS, 0, 0));
+export const ORBIT_ALTITUDE = 500_000;
+export const radialAttitude = Object.freeze({ x: Math.SQRT1_2, y: Math.SQRT1_2, z: 0, w: 0 });
+
+export function groundRadius(inertial, time = 0) {
+  const position = rotateEarth(inertial, -earthAngle(time));
+  const offset = sub(position, PAD_ANCHOR);
+  return offset.x > -1 && Math.hypot(offset.y, offset.z) <= PAD_RADIUS
+    ? (EARTH_RADIUS + PAD_HEIGHT) / unit(position).x
+    : EARTH_RADIUS;
+}
+
+export function createState(orbit = false, vehicle = stages) {
+  const radius = EARTH_RADIUS + (orbit ? ORBIT_ALTITUDE : PAD_HEIGHT);
+  const position = vec(radius, 0, 0);
+  return {
+    position,
+    velocity: orbit ? vec(0, 0, -Math.sqrt(EARTH_GM / radius)) : groundVelocity(position),
+    attitude: radialAttitude,
+    angularVelocity: vec(),
+    vehicle,
+    fuel: vehicle.map(stage => stage.tank.capacity),
+    solids: vehicle.map(stage => stage.booster?.capacity ?? 0),
+    solidLit: false,
+    activeStage: 0,
+    throttle: 0,
+    sas: true,
+    sasMode: 'stability',
+    velocityMode: 'auto',
+    landed: !orbit,
+    crashed: false,
+    time: 0,
+    debris: [],
+  };
+}
+
+export function elevation(position, axis) {
+  return Math.asin(Math.max(-1, Math.min(1, dot(unit(position), axis))));
+}
+
+export const altitudeOf = position => length(position) - EARTH_RADIUS;
+

@@ -1,0 +1,44 @@
+const get = id => document.getElementById(id);
+
+function formatApsis(apsis, missing) {
+  if (!apsis) return missing;
+  const altitude = `${(apsis.altitude / 1000).toFixed(1)} km`;
+  if (apsis.eta === null) return altitude;
+  const remaining = Math.max(0, Math.round(apsis.eta));
+  const days = Math.floor(remaining / 86_400);
+  const hours = Math.floor(remaining / 3600) % 24;
+  const minutes = Math.floor(remaining / 60) % 60;
+  const seconds = remaining % 60;
+  const countdown = days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m ${seconds}s`;
+  return `${altitude} · ${countdown}`;
+}
+
+export function createOrbitMap(project) {
+  const layer = get('map-layer');
+  const summary = get('apsides');
+  const ship = get('map-ship');
+  const ap = get('map-ap');
+  const pe = get('map-pe');
+  const apText = get('apsis-ap');
+  const peText = get('apsis-pe');
+
+  return (map, { position }) => {
+    layer.hidden = summary.hidden = !map.active;
+    if (!map.active) return;
+    function pin(element, point) {
+      const projected = point && project(point, position);
+      element.hidden = !projected;
+      if (!projected) return;
+      element.style.left = `${projected.x}%`;
+      element.style.top = `${projected.y}%`;
+    }
+    const { orbit } = map;
+    apText.textContent = formatApsis(orbit?.ap, orbit ? 'Open orbit' : '—');
+    peText.textContent = formatApsis(orbit?.pe, '—');
+    ap.textContent = `Ap · ${apText.textContent}`;
+    pe.textContent = `Pe · ${peText.textContent}`;
+    pin(ship, position);
+    pin(ap, orbit?.ap?.position);
+    pin(pe, orbit?.pe.position);
+  };
+}

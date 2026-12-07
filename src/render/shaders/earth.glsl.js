@@ -1,0 +1,174 @@
+import { SCATTERING_GLSL } from './scattering.glsl.js';
+
+export const EARTH_VERTEX_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
+varying vec3 vToFragment;
+
+void main() {
+  vUv = uv;
+  vLocalNormal = normalize(normal);
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vToFragment = worldPosition.xyz - cameraPosition;
+
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
+}
+`;
+
+export const EARTH_FRAGMENT_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+
+uniform sampler2D uTerrainMap;
+uniform vec3 uSunDirection;
+uniform vec3 uCameraUp;
+uniform float uCamAltNorm;
+uniform float uCEarth;
+uniform float uCAtmo;
+uniform float uCameraAltitude;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
+varying vec3 vToFragment;
+
+${SCATTERING_GLSL}
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+float detectOcean(vec3 col) {
+  return smoothstep(0.025, 0.011, col.r) * smoothstep(0.004, 0.030, col.b - col.g);
+}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 localN = normalize(vLocalNormal);
+  vec3 sunDir = normalize(uSunDirection);
+  float distMeters = length(vToFragment);
+  vec3 rd = vToFragment / max(distMeters, 1e-4);
+  vec3 V = -rd;
+
+  vec3 albedo = texture2D(uTerrainMap, vUv).rgb;
+  float oceanMask = detectOcean(albedo);
+  float iceMask = smoothstep(0.40, 0.54, albedo.r) * smoothstep(0.54, 0.68, albedo.b);
+  float landMask = clamp(1.0 - oceanMask, 0.0, 1.0);
+
+  // Enrich deep ocean hue slightly while preserving land and polar ice fidelity
+  albedo = mix(albedo, albedo * vec3(0.72, 0.88, 1.12), oceanMask * 0.55);
+
+  // Subtle close-range procedural micro-detail so low-altitude terrain stays crisp
+  float nearDetail = 1.0 - smoothstep(1800.0, 75000.0, distMeters);
+  if (nearDetail > 0.01) {
+    float grain = noise3(localN * 18000.0) * 0.6 + noise3(localN * 72000.0) * 0.4;
+    albedo *= mix(1.0, 0.85 + 0.30 * grain, nearDetail * (0.40 + 0.60 * landMask));
+  }
+
+  // Sun irradiance with warm atmospheric sunset attenuation across the terminator
+  float ndotl = dot(N, sunDir);
+  float dayWrap = smoothstep(-0.12, 0.22, ndotl);
+  float diffuse = max(0.0, ndotl);
+  float sunVis = 1.0;
+  vec3 sunOd = sunOpticalDepth(N * 1.00008, 0.00008, sunDir, 0.0, sunVis);
+  vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.85 * sunOd.y + BETA_OZONE * sunOd.z));
+  vec3 terminatorTint = mix(vec3(1.18, 0.42, 0.14), vec3(1.0, 0.97, 0.92), smoothstep(-0.04, 0.30, ndotl));
+  vec3 sunLight = mix(terminatorTint * 0.25, sunTrans * 1.28 + vec3(0.06, 0.05, 0.04), smoothstep(-0.08, 0.24, ndotl));
+
+  // Ocean specular sunlight reflection (crisp sun glint + broader Fresnel sheen)
+  vec3 H = normalize(sunDir + V);
+  float ndoth = max(0.0, dot(N, H));
+  float ndotv = max(0.0, dot(N, V));
+  float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.5);
+  float glintTight = pow(ndoth, 110.0) * 1.65;
+  float glintBroad = pow(ndoth, 20.0) * 0.28;
+  vec3 specColor = (glintTight + glintBroad) * oceanMask * (0.35 + 0.65 * fresnel) * dayWrap * sunTrans * 1.45;
+
+  // Subtle ambient earthshine on the night side and sky fill on the day side
+  vec3 ambient = mix(vec3(0.005, 0.008, 0.014), vec3(0.024, 0.042, 0.072), smoothstep(-0.22, 0.35, ndotl));
+  vec3 surface = albedo * (ambient + diffuse * sunLight * 1.22) + specColor;
+
+  // Subtle procedural city lights on populated night-side landmasses (favoring coastlines)
+  float nightMask = smoothstep(0.04, -0.20, ndotl);
+  if (nightMask > 0.01 && landMask > 0.1) {
+    float coastal = max(
+      max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.004, 0.0)).rgb),
+          detectOcean(texture2D(uTerrainMap, vUv - vec2(0.004, 0.0)).rgb)),
+      max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.0, 0.006)).rgb),
+          detectOcean(texture2D(uTerrainMap, vUv - vec2(0.0, 0.006)).rgb))
+    );
+    float lat = abs(localN.y);
+    float latWeight = smoothstep(0.84, 0.20, lat);
+    float desertPenalty = 1.0 - 0.70 * smoothstep(0.20, 0.36, albedo.r - albedo.b);
+    float region = noise3(localN * 14.0);
+    float metro = noise3(localN * 64.0);
+    float cluster = noise3(localN * 195.0);
+    float grid = noise3(localN * 520.0);
+
+    float density = smoothstep(0.44, 0.80, region + coastal * 0.28)
+                  * smoothstep(0.48, 0.82, metro + coastal * 0.22)
+                  * smoothstep(0.46, 0.78, cluster)
+                  * (0.35 + 0.65 * smoothstep(0.48, 0.84, grid));
+    float padFade = smoothstep(25000.0, 130000.0, uCameraAltitude + distMeters * 0.25);
+    float cityGlow = density * landMask * (1.0 - iceMask) * latWeight * desertPenalty * nightMask * padFade;
+    vec3 cityCol = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.30, 0.85, grid));
+    surface += cityCol * cityGlow * 1.15;
+  }
+
+  // Calibrated Rayleigh aerial perspective from camera to surface fragment
+  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
+  float b = dot(ro, rd);
+  float discAtmo = b * b - uCAtmo;
+  if (discAtmo > 0.0) {
+    float sq = sqrt(discAtmo);
+    float tNear = max(0.0, -b - sq);
+    float tFrag = distMeters / 6371000.0;
+    float tFar = min(-b + sq, tFrag);
+    if (tFar > tNear + 1e-6) {
+      float grazing = pow(1.0 - ndotv, 2.6);
+      float orbitalWeight = smoothstep(75000.0, 220000.0, uCameraAltitude);
+      vec3 inScatter;
+      vec3 trans;
+      integrateAtmosphere(ro, rd, uCEarth, tNear, tFar, sunDir, grazing * orbitalWeight * 0.75, inScatter, trans);
+
+      // Keep nadir continents & oceans vivid while letting the horizon melt into blue/sunset haze
+      float hazeStrength = mix(0.24, 0.88, grazing);
+      vec3 softTrans = mix(vec3(1.0), trans, mix(0.38, 0.92, grazing));
+      surface = surface * softTrans + inScatter * hazeStrength;
+    }
+  }
+
+  // Filmic exposure rolloff
+  vec3 color = vec3(1.0) - exp(-surface * 1.38);
+  gl_FragColor = vec4(color, 1.0);
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <logdepthbuf_fragment>
+}
+`;

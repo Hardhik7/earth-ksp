@@ -1,0 +1,127 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a171e">
+    <title>Earth Flight</title>
+    <link rel="icon" href="data:,">
+  </head>
+  <body>
+    <main id="vab" class="vab"></main>
+    <div id="viewport" hidden></div>
+    <main id="flight-interface" class="interface" tabindex="-1" hidden>
+      <div id="map-layer" class="map-layer" hidden>
+        <span id="map-ship" title="Active rocket"></span>
+        <span id="map-ap" class="map-pin"></span>
+        <span id="map-pe" class="map-pin"></span>
+      </div>
+      <header class="top-bar">
+        <div class="identity">
+          <span class="mission-mark" aria-hidden="true"></span>
+          <div><h1>Earth Flight</h1><p id="site">Equator Â· 0Â° N / 0Â° E</p></div>
+        </div>
+        <div class="top-actions">
+          <div class="view-switch" role="group" aria-label="Flight views">
+            <button type="button" id="open-vab">VAB Lite</button>
+            <button type="button" id="pad" aria-pressed="true">Launchpad</button>
+            <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
+            <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
+          </div>
+          <button
+            type="button"
+            id="audio-toggle"
+            class="audio-toggle"
+            role="switch"
+            aria-checked="true"
+            aria-label="Flight audio"
+            title="Mute flight audio"
+          >
+            <svg class="audio-icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 8.2v3.6h3.2L10.5 15V5L6.2 8.2H3z"/>
+              <path class="audio-wave" d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5.2a6.8 6.8 0 0 1 0 9.6"/>
+              <path class="audio-slash" d="M13.3 7.6l4 4.8M17.3 7.6l-4 4.8"/>
+            </svg>
+            <span class="audio-label">Sound</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="telemetry panel" aria-labelledby="flight-status">
+        <div class="panel-heading"><span>Flight telemetry</span><span id="flight-status" class="status">On pad</span></div>
+        <div class="altitude">
+          <span class="label">Altitude</span>
+          <output><span id="altitude">2</span> <small id="altitude-unit">m</small></output>
+        </div>
+        <dl>
+          <div><dt>Surface speed</dt><dd><span id="surface-speed">0</span> <small>m/s</small></dd></div>
+          <div><dt>Orbital speed</dt><dd><span id="orbital-speed">0</span> <small>m/s</small></dd></div>
+          <div><dt>Pitch</dt><dd id="pitch">90.0Â°</dd></div>
+          <div><dt>Dynamic pressure</dt><dd><span id="pressure">0.0</span> <small>kPa</small></dd></div>
+          <div><dt>Max Q</dt><dd><span id="max-q">0.0</span> <small>kPa</small></dd></div>
+        </dl>
+        <dl id="apsides" class="apsides" hidden>
+          <div><dt title="Apoapsis">Ap</dt><dd id="apsis-ap">â€”</dd></div>
+          <div><dt title="Periapsis">Pe</dt><dd id="apsis-pe">â€”</dd></div>
+        </dl>
+      </section>
+
+      <section class="vehicle panel" aria-label="Vehicle status">
+        <div class="panel-heading">
+          <span>Stage <strong id="stage">1 / 2</strong></span>
+          <output id="mission-time" aria-label="Elapsed flight time">00:00</output>
+        </div>
+        <div class="gauge">
+          <label for="throttle-meter">Throttle <output id="throttle">0%</output></label>
+          <meter id="throttle-meter" min="0" max="1" value="0"></meter>
+        </div>
+        <div class="gauge">
+          <label for="fuel-meter">Stage fuel <output id="fuel">100%</output></label>
+          <meter id="fuel-meter" min="0" max="1" value="1"></meter>
+        </div>
+        <div class="metric" title="Available thrust-to-weight ratio at full throttle"><span>Full-throttle TWR</span><output id="twr">1.35</output></div>
+        <div class="warp" role="group" aria-label="Time warp" title="Rails warp requires altitude above 140 km and throttle at 0%">
+          <button id="warp-down" type="button" aria-label="Decrease time warp">âˆ’</button>
+          <div><output id="warp-rate">1Ã—</output> <span id="warp-mode">Physics</span></div>
+          <button id="warp-up" type="button" aria-label="Increase time warp">+</button>
+        </div>
+      </section>
+
+      <section class="flight-instruments" aria-label="Flight instruments">
+        <div class="navball">
+          <div class="nav-readout panel"><span id="nav-mode">Surface</span><output id="nav-speed">0 m/s</output></div>
+          <canvas id="attitude-ball" role="img" aria-label="Navball showing horizon, pitch ladder, and prograde and retrograde markers"></canvas>
+          <div class="nav-heading panel"><span>HDG</span> <output id="heading">090Â°</output></div>
+        </div>
+        <div class="sas-controls panel" role="group" aria-label="SAS hold modes">
+          <button id="sas" class="sas" type="button" aria-pressed="true">SAS on <kbd>T</kbd></button>
+          <button data-sas="stability" type="button" aria-pressed="true">Stability</button>
+          <button data-sas="prograde" type="button" aria-pressed="false">Hold Prograde</button>
+          <button data-sas="retrograde" type="button" aria-pressed="false">Hold Retrograde</button>
+        </div>
+        <div class="velocity-controls panel" role="group" aria-label="Navball velocity reference">
+          <button data-reference="auto" type="button" aria-pressed="true" title="Surface up to 40 km, then Orbit">Auto</button>
+          <button data-reference="surface" type="button" aria-pressed="false">Surface</button>
+          <button data-reference="orbit" type="button" aria-pressed="false">Orbit</button>
+        </div>
+      </section>
+
+      <aside class="bindings panel" aria-label="Flight and camera controls">
+        <span><kbd>Shift</kbd> <kbd>Ctrl</kbd> Throttle</span>
+        <span><kbd>Z</kbd> <kbd>X</kbd> Full / cut</span>
+        <span><kbd>W</kbd><kbd>S</kbd> Pitch</span>
+        <span><kbd>A</kbd><kbd>D</kbd> Yaw</span>
+        <span><kbd>Q</kbd><kbd>E</kbd> Roll</span>
+        <span><kbd>Space</kbd> Stage</span>
+        <span><kbd>,</kbd><kbd>.</kbd> Warp</span>
+        <span class="camera-binding">Drag to orbit Â· Scroll to zoom</span>
+        <button id="reset" class="reset" type="button">Reset to Launchpad <kbd>R</kbd></button>
+      </aside>
+
+    </main>
+    <p id="error" role="alert" hidden></p>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+
+

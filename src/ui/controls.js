@@ -1,0 +1,49 @@
+﻿const capturedKeys = new Set([
+  'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
+  'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
+  'KeyM', 'KeyR', 'Comma', 'Period',
+]);
+
+export function createControls(actions) {
+  const pressed = new Set();
+  let commands = {};
+  window.addEventListener('keydown', event => {
+    if (actions.inBuilder() || !capturedKeys.has(event.code) || event.altKey || event.metaKey) return;
+    if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
+    event.preventDefault();
+    pressed.add(event.code);
+    if (event.repeat) return;
+    if (event.code === 'KeyZ') commands.throttle = 1;
+    if (event.code === 'KeyX') commands.throttle = 0;
+    if (event.code === 'Space') commands.stage = true;
+    if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
+    if (event.code === 'KeyM') actions.toggleMap();
+    if (event.code === 'KeyR') actions.reset();
+    if (event.code === 'Comma') actions.changeWarp(-1);
+    if (event.code === 'Period') actions.changeWarp(1);
+  });
+  window.addEventListener('keyup', event => pressed.delete(event.code));
+  window.addEventListener('blur', () => pressed.clear());
+
+  const axis = (positive, negative) => Number(pressed.has(positive)) - Number(pressed.has(negative));
+  function read() {
+    const axes = {
+      throttleAxis: Number(pressed.has('ShiftLeft') || pressed.has('ShiftRight'))
+        - Number(pressed.has('ControlLeft') || pressed.has('ControlRight')),
+      pitch: axis('KeyW', 'KeyS'),
+      yaw: axis('KeyA', 'KeyD'),
+      roll: axis('KeyQ', 'KeyE'),
+    };
+    const input = { axes, commands };
+    commands = {};
+    return input;
+  }
+  return {
+    read,
+    reset() { pressed.clear(); commands = {}; },
+    toggleSas() { commands.toggleSas = !commands.toggleSas; },
+    setSas(mode) { commands.sasMode = mode; },
+    setVelocityMode(mode) { commands.velocityMode = mode; },
+  };
+}
+

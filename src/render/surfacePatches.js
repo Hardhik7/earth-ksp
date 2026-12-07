@@ -1,0 +1,133 @@
+import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three';
+import { EARTH_RADIUS } from '../physics/constants.js';
+import { rotateEarth } from '../physics/earthFrame.js';
+import { add, dot, length, scale, sub, vec } from '../physics/vectors.js';
+import { placeRelative } from './floatingOrigin.js';
+
+const GRID = 12;
+const MAX_LEVEL = 16;
+const faces = [
+  [vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)],
+  [vec(-1, 0, 0), vec(0, 0, 1), vec(0, 1, 0)],
+  [vec(0, 1, 0), vec(0, 0, 1), vec(1, 0, 0)],
+  [vec(0, -1, 0), vec(1, 0, 0), vec(0, 0, 1)],
+  [vec(0, 0, 1), vec(1, 0, 0), vec(0, 1, 0)],
+  [vec(0, 0, -1), vec(0, 1, 0), vec(1, 0, 0)],
+];
+
+function point(face, u, v, radius) {
+  const p = add(face[0], add(scale(face[1], u), scale(face[2], v)));
+  return scale(p, radius / length(p));
+}
+
+function makeTile(face, u, v, size, level) {
+  return { face, u, v, size, level, anchor: point(face, u + size / 2, v + size / 2, EARTH_RADIUS) };
+}
+
+function patchGeometry(tile) {
+  const { face, u, v, size, anchor } = tile;
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const centerU = Math.atan2(-anchor.z, anchor.x) / (2 * Math.PI) + 0.5;
+  const cellWidth = EARTH_RADIUS * size / GRID;
+  const skirt = Math.max(0.02, 2 * cellWidth ** 2 / EARTH_RADIUS);
+
+  function vertex(i, j, depth) {
+    const p = point(face, u + size * i / GRID, v + size * j / GRID, EARTH_RADIUS);
+    const normal = scale(p, 1 / EARTH_RADIUS);
+    const offset = sub(scale(p, 1 - depth / EARTH_RADIUS), anchor);
+    const longitude = Math.hypot(normal.x, normal.z) < 1e-12
+      ? centerU : Math.atan2(-normal.z, normal.x) / (2 * Math.PI) + 0.5;
+    uvs.push(longitude + Math.round(centerU - longitude), Math.asin(normal.y) / Math.PI + 0.5);
+    positions.push(offset.x, offset.y, offset.z);
+    normals.push(normal.x, normal.y, normal.z);
+    return positions.length / 3 - 1;
+  }
+
+  const gridIndex = (i, j) => j * (GRID + 1) + i;
+  for (let j = 0; j <= GRID; j++) {
+    for (let i = 0; i <= GRID; i++) {
+      const a = vertex(i, j, 0);
+      if (i < GRID && j < GRID) indices.push(a, a + 1, a + GRID + 1, a + 1, a + GRID + 2, a + GRID + 1);
+    }
+  }
+
+  // Inward skirts cover the chord gaps between neighbors of different resolution.
+  for (const edge of [i => [i, 0], i => [GRID, i], i => [GRID - i, GRID], i => [0, GRID - i]]) {
+    let lastTop;
+    let lastBottom;
+    for (let i = 0; i <= GRID; i++) {
+      const coord = edge(i);
+      const top = gridIndex(...coord);
+      const bottom = vertex(...coord, skirt);
+      if (i > 0) indices.push(lastTop, bottom, top, lastTop, lastBottom, bottom);
+      lastTop = top;
+      lastBottom = bottom;
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+export function createSurfacePatches(scene, material) {
+  const roots = faces.map(face => makeTile(face, -1, -1, 2, 0));
+  let visible = new Set();
+  const cache = new Set();
+
+  function visit(tile, cameraPosition, cameraDirection, horizon, origin, next, angle) {
+    const reach = EARTH_RADIUS * tile.size / Math.SQRT2;
+    if (dot(tile.anchor, cameraDirection) + reach < horizon) return;
+    const distance = length(sub(tile.anchor, cameraPosition));
+    const threshold = EARTH_RADIUS * tile.size * (tile.split ? 2.5 : 2.15);
+    tile.split = tile.level < 2 || (tile.level < MAX_LEVEL && distance < threshold);
+    if (tile.split) {
+      const half = tile.size / 2;
+      tile.children ??= [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => (
+        makeTile(tile.face, tile.u + i * half, tile.v + j * half, half, tile.level + 1)
+      ));
+      for (const child of tile.children) visit(child, cameraPosition, cameraDirection, horizon, origin, next, angle);
+      return;
+    }
+    if (!tile.mesh) {
+      tile.mesh = new Mesh(patchGeometry(tile), material);
+      cache.add(tile);
+    }
+    if (!visible.has(tile)) scene.add(tile.mesh);
+    placeRelative(tile.mesh, rotateEarth(tile.anchor, angle), origin);
+    tile.mesh.rotation.y = angle;
+    next.add(tile);
+  }
+
+  return (inertialCamera, origin, angle = 0) => {
+    const cameraPosition = rotateEarth(inertialCamera, -angle);
+    const next = new Set();
+    const radius = length(cameraPosition);
+    const cameraDirection = scale(cameraPosition, 1 / radius);
+    const horizon = EARTH_RADIUS ** 2 / radius;
+    for (const root of roots) visit(root, cameraPosition, cameraDirection, horizon, origin, next, angle);
+    for (const tile of visible) {
+      if (!next.has(tile)) {
+        scene.remove(tile.mesh);
+        cache.delete(tile);
+        cache.add(tile);
+      }
+    }
+    visible = next;
+    if (cache.size > 1800) {
+      for (const tile of cache) {
+        if (cache.size <= 1800) break;
+        if (visible.has(tile)) continue;
+        tile.mesh.geometry.dispose();
+        tile.mesh = null;
+        cache.delete(tile);
+      }
+    }
+  };
+}

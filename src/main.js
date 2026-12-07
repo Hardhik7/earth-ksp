@@ -1,0 +1,135 @@
+﻿import { stackHeight } from './rocket/vehicle.js';
+import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './physics/constants.js';
+import { createSimulation } from './physics/simulation.js';
+import { createRenderer } from './render/renderer.js';
+import { createHangar } from './render/hangar.js';
+import { createBuilder } from './ui/builder.js';
+import { mapFrame } from './render/trajectory.js';
+import { createControls } from './ui/controls.js';
+import { createHud } from './ui/hud.js';
+import { createNavball } from './ui/navball.js';
+import { createOrbitMap } from './ui/orbitMap.js';
+import { createEngineAudio } from './audio/engineAudio.js';
+import './ui/styles.css';
+import './ui/instruments.css';
+import './ui/builder.css';
+
+const warpRates = [1, 2, 4, 10, 50, 100, 1000];
+
+function start() {
+  const viewport = document.getElementById('viewport');
+  const flight = document.getElementById('flight-interface');
+  const vab = document.getElementById('vab');
+  let renderer;
+  let vehicle;
+  let orbitStart = new URLSearchParams(location.search).get('view') === 'orbit';
+  let simulation;
+
+  let mapView = false;
+  let previous = null;
+  let backlog = 0;
+  let warp = 1;
+  let achieved = 1;
+  const audio = createEngineAudio();
+
+  function setStart(nextOrbit) {
+    orbitStart = nextOrbit;
+    simulation = createSimulation(orbitStart, vehicle);
+    mapView = false;
+    warp = achieved = 1;
+    backlog = 0;
+    previous = null;
+    controls.reset();
+    audio.reset();
+    const height = stackHeight(simulation.snapshot().vehicle);
+    renderer.resetCamera(orbitStart, height);
+  }
+
+  const actions = {
+    inBuilder: () => !vab.hidden,
+    reset: () => setStart(false),
+    toggleMap: () => { mapView = !mapView; },
+    toggleMute: () => audio.setMuted(!audio.isMuted()),
+    changeWarp: direction => {
+      const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
+      warp = Math.min(warpRates[index], simulation.warpLimit());
+    },
+  };
+  const controls = createControls(actions);
+  const { toggleSas, setSas, setVelocityMode } = controls;
+  const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
+  const navball = createNavball(document.getElementById('attitude-ball'));
+  const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
+  function openFlight(nextOrbit) {
+    vab.hidden = true;
+    viewport.hidden = flight.hidden = false;
+    renderer ??= createRenderer(viewport);
+    setStart(nextOrbit);
+    flight.focus({ preventScroll: true });
+  }
+  createBuilder(vab, createHangar, built => {
+    vehicle = built;
+    openFlight(false);
+  });
+  document.getElementById('open-vab').addEventListener('click', () => {
+    viewport.hidden = flight.hidden = true;
+    vab.hidden = false;
+    controls.reset();
+    audio.silence();
+    document.querySelector('.vab-go:not(:disabled)')?.focus({ preventScroll: true });
+  });
+  if (orbitStart) openFlight(true);
+  document.addEventListener('visibilitychange', () => {
+    previous = null;
+    if (document.hidden) audio.silence();
+  });
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!vab.hidden) return;
+    const elapsed = !document.hidden && previous !== null ? (now - previous) / 1000 : 0;
+    backlog += elapsed;
+    previous = now;
+    const { axes, commands } = controls.read();
+    simulation.applyCommands(commands);
+    warp = Math.min(warp, simulation.warpLimit(axes));
+    const deadline = performance.now() + 7;
+    let simulated = 0;
+    while (!document.hidden && performance.now() < deadline) {
+      if (warp > RAILS_WARP_THRESHOLD) {
+        if (backlog < PHYSICS_STEP) break;
+        const duration = simulation.advanceRails(PHYSICS_STEP * warp, axes);
+        simulated += duration;
+        backlog -= duration / warp;
+        if (duration < PHYSICS_STEP * warp - 1e-8) warp = RAILS_WARP_THRESHOLD;
+        warp = Math.min(warp, simulation.warpLimit(axes));
+      } else {
+        const cost = PHYSICS_STEP / warp;
+        if (backlog < cost) break;
+        simulation.step(axes);
+        simulated += PHYSICS_STEP;
+        backlog -= cost;
+      }
+    }
+    if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
+    const snapshot = simulation.snapshot();
+    const map = mapFrame(snapshot, mapView);
+    audio.update(snapshot, { warp, inBuilder: !vab.hidden });
+    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1));
+    mapHud(map, snapshot);
+    navball(snapshot);
+    hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
+  }
+  requestAnimationFrame(frame);
+}
+
+try {
+  start();
+} catch (error) {
+  const notice = document.getElementById('error');
+  notice.hidden = false;
+  notice.textContent = 'The 3D view could not start. Check that WebGL 2 is available in your browser.';
+  console.error(error);
+}
+
+
