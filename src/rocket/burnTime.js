@@ -10,7 +10,7 @@ export function estimateBurnTime(state, deltaV) {
   let time = 0;
   for (let i = activeStage; i < vehicle.length; i++) {
     const stage = vehicle[i];
-    const base = attachedDryMass(i, fuel, vehicle, solids);
+    const base = attachedDryMass(i, fuel, vehicle, solids, state.ablator);
     let feed = { fuel: fuel[i], solidFuel: solids[i] };
     while (feed.fuel || feed.solidFuel) {
       const segment = burnSegment(stage, 1, feed.fuel, feed.solidFuel, true);

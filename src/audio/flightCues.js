@@ -111,3 +111,21 @@ export function playIgnitionThump(ctx, destination, noiseBuffer, activeCues, { d
   const offset = noiseBuffer.duration > 0.35 ? (now * 0.382) % (noiseBuffer.duration - 0.30) : 0;
   punchSource.start(now, offset, 0.30);
 }
+
+export function playCanopyInflation(ctx, destination, buffer, cues) {
+  const now = ctx.currentTime;
+  const wind = ctx.createBufferSource();
+  wind.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1600, now);
+  filter.frequency.exponentialRampToValueAtTime(280, now + 0.56);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.55, now + 0.09);
+  gain.gain.linearRampToValueAtTime(0, now + 0.6);
+  wind.connect(filter).connect(gain).connect(destination);
+  const cue = trackCue(cues, gain, now + 0.6, () => gain.disconnect());
+  wind.onended = cue.done;
+  wind.start(now, 0, 0.6);
+}

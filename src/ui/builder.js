@@ -6,7 +6,7 @@ const delta = value => integer.format(value) + ' m/s';
 const icon = type => '<span class="part-icon ' + type + '" aria-hidden="true"></span>';
 const button = (label, action, attributes = '', content = label) =>
   '<button type="button" data-action="' + action + '" aria-label="' + label + '" ' + attributes + '>' + content + '</button>';
-const groupLabels = ['Pods', 'Tanks', 'Engines', 'Couplers'];
+const groupLabels = ['Pods', 'Tanks', 'Recovery', 'Engines', 'Couplers'];
 
 function canAdd(parts, part) {
   if (part.type === 'tank') {
@@ -76,10 +76,10 @@ export function createBuilder(root, preview, launch) {
     find('#vab-mass').textContent = integer.format(stats.mass) + ' kg';
     find('#vab-twr').textContent = stats.twr.toFixed(2) + '×';
     find('#vab-delta').textContent = delta(stats.totalDeltaV);
-    const leo = stats.totalDeltaV >= 9400;
+    const leo = stats.totalDeltaV >= 9600;
     const badge = find('#vab-leo');
     badge.classList.toggle('vab-leo-ready', leo);
-    badge.textContent = leo ? '✓ LEO Δv target met' : 'LEO Δv target · 9,400 m/s';
+    badge.textContent = leo ? '✓ LEO Δv target met' : 'LEO Δv target · 9,600 m/s';
     find('#vab-dimensions').textContent = stackHeight(vehicle).toFixed(1) +
       ' m tall · ' + vehicle.length + (vehicle.length === 1 ? ' stage' : ' stages');
     find('.vab-presets').innerHTML = '<span class="vab-kicker">Flight presets</span>' + presets.map((preset, i) =>
@@ -91,7 +91,9 @@ export function createBuilder(root, preview, launch) {
     find('.vab-parts').innerHTML = partGroups[category][1].map(id => {
       const part = catalog[id];
       const allowed = canAdd(vehicle[selected].parts, part);
-      const detail = part.type === 'booster' ? 'Symmetric pair'
+      const detail = part.type === 'shield' ? part.ablator + ' kg ablator'
+        : part.type === 'chutes' ? 'Drogue + main canopy'
+        : part.type === 'booster' ? 'Symmetric pair'
         : part.type === 'tank' ? integer.format(part.capacity) + ' kg propellant'
           : part.type === 'engine' ? integer.format(part.thrust / 1000) + ' kN thrust'
             : integer.format(part.dryMass) + ' kg dry';

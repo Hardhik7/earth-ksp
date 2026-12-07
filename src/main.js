@@ -1,4 +1,7 @@
-﻿import { stackHeight } from './rocket/vehicle.js';
+﻿import { compileStack, presets } from './rocket/builder.js';
+import { createRecoveryHud } from './ui/recoveryHud.js';
+import './ui/recovery.css';
+import { stackHeight } from './rocket/vehicle.js';
 import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './physics/constants.js';
 import { createSimulation } from './physics/simulation.js';
 import { createRenderer } from './render/renderer.js';
@@ -23,7 +26,7 @@ function start() {
   const flight = document.getElementById('flight-interface');
   const vab = document.getElementById('vab');
   let renderer;
-  let vehicle;
+  let vehicle = compileStack(presets[1].stack);
   let orbitStart = new URLSearchParams(location.search).get('view') === 'orbit';
   let simulation;
 
@@ -48,7 +51,7 @@ function start() {
   }
 
   const actions = {
-    inBuilder: () => !vab.hidden,
+    inBuilder: () => !vab.hidden || document.getElementById('mission-summary').open,
     reset: () => setStart(false),
     toggleMap: () => { mapView = !mapView; },
     toggleMute: () => audio.setMuted(!audio.isMuted()),
@@ -87,13 +90,15 @@ function start() {
     vehicle = built;
     openFlight(false);
   });
-  document.getElementById('open-vab').addEventListener('click', () => {
+  function openVab() {
     viewport.hidden = flight.hidden = true;
     vab.hidden = false;
     controls.reset();
     audio.silence();
     document.querySelector('.vab-go:not(:disabled)')?.focus({ preventScroll: true });
-  });
+  }
+  document.getElementById('open-vab').addEventListener('click', openVab);
+  const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
   if (orbitStart) openFlight(true);
   document.addEventListener('visibilitychange', () => {
     previous = null;
@@ -140,6 +145,7 @@ function start() {
     renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1));
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
+    recoveryHud(snapshot);
     navball(snapshot);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
   }

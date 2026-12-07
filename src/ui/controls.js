@@ -1,7 +1,7 @@
 ﻿const capturedKeys = new Set([
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
-  'KeyM', 'KeyR', 'Comma', 'Period',
+  'KeyP', 'KeyM', 'KeyR', 'Comma', 'Period',
 ]);
 
 export function createControls(actions) {
@@ -17,6 +17,7 @@ export function createControls(actions) {
     if (event.code === 'KeyX') commands.throttle = 0;
     if (event.code === 'Space') commands.stage = true;
     if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
+    if (event.code === 'KeyP') commands.armChutes = true;
     if (event.code === 'KeyM') actions.toggleMap();
     if (event.code === 'KeyR') actions.reset();
     if (event.code === 'Comma') actions.changeWarp(-1);

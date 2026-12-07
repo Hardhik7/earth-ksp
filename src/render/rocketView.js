@@ -1,4 +1,5 @@
 ﻿import { CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { createCanopy } from './canopy.js';
 import { placeRelative } from './floatingOrigin.js';
 import { createPlasmaEffect } from './plasmaEffect.js';
 import { createPlumeEffect } from './plumeEffect.js';
@@ -32,6 +33,10 @@ function partView(group, part, base, radius) {
     body(1, 1, 1, 0.5, ivory);
     body(1.013, 1.013, 0.07, 0.91, part.id.startsWith('methalox') ? teal : amber);
     for (const band of [0.07, 0.23, 0.76, 0.97]) body(1.007, 1.007, 0.012, band, steel);
+  } else if (type === 'shield') {
+    body(1, 0.89, 1, 0.5, graphite);
+  } else if (type === 'chutes') {
+    body(0.81, 1, 1, 0.5, amber);
   } else if (type === 'pod') {
     body(0.49, 1, 0.78, 0.44, ivory);
     body(0.36, 0.49, 0.18, 0.91, graphite);
@@ -61,7 +66,7 @@ const boosterOffset = stage => stage.diameter / 2 + stage.booster.diameter * 0.4
 function stageView(stage, stageAbove) {
   const group = new Group();
   const parts = layout(stage);
-  const types = ['engine', 'tank', 'pod', 'nose', 'decoupler'];
+  const types = ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler'];
   let height = 0;
   for (const type of types) {
     for (const part of parts.filter(item => item.type === type)) {
@@ -108,6 +113,7 @@ export function disposeRocket(group) {
 }
 
 export function createRocketView(scene) {
+  const canopy = createCanopy();
   const plume = createPlumeEffect();
   const smoke = createSmokeEffect();
   const plasma = createPlasmaEffect();
@@ -126,11 +132,12 @@ export function createRocketView(scene) {
       vehicle = state.vehicle;
       rocket = createStackView(vehicle);
       detached = vehicle.slice(0, -1).map((stage, i) => stageView(stage, vehicle[i + 1]));
-      scene.add(rocket.group, ...detached, smoke.mesh, plume.group, plasma.group);
+      scene.add(rocket.group, ...detached, smoke.mesh, plume.group, plasma.group, canopy.group);
     }
     rocket.group.position.set(0, 0, 0);
     attitude(rocket.group, state.attitude);
     rocket.stack(state.activeStage);
+    canopy.update(state);
     plume.update(state, vehicle[state.activeStage]);
     smoke.update(state, sunDirection, cameraPosition);
     plasma.update(state);
@@ -146,6 +153,7 @@ export function createRocketView(scene) {
   update.dispose = () => {
     if (rocket) disposeRocket(rocket.group);
     detached.forEach(disposeRocket);
+    canopy.dispose();
     plume.dispose();
     smoke.dispose();
     plasma.dispose();

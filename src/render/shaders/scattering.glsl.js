@@ -4,13 +4,30 @@ export const SCATTERING_GLSL = /* glsl */ `
 const float R_EARTH_NORM = 1.0;
 const float R_ATMO_NORM = ${ATMO_RADIUS_NORM.toFixed(8)};
 const float H_RAYLEIGH = 0.00133417;     // 8.5 km / 6371 km
-const float H_MIE = 0.00022000;          // 1.4 km / 6371 km
+const float H_MIE = 0.00018835;          // 1.2 km / 6371 km
 const float H_LIMB_EXT = 0.00486580;     // 31.0 km / 6371 km (mesospheric orbital halo)
+const float ATMOSPHERE_EXPOSURE = 0.72;
 
 // Physical Rayleigh + Mie + Ozone coefficients scaled to Earth-radius units
-const vec3 BETA_R = vec3(31.5, 75.5, 152.0);
-const vec3 BETA_M = vec3(3.6);
-const vec3 BETA_OZONE = vec3(3.8, 10.6, 0.48);
+const vec3 BETA_R = vec3(16.5, 52.0, 152.0);
+const vec3 BETA_M = vec3(1.5);
+const vec3 BETA_OZONE = vec3(3.6, 4.8, 0.25);
+
+float acesScalar(float v) {
+  return clamp((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// Consistent filmic ACES tone mapping with hue preservation on luminous horizon rays
+vec3 toneMapHDR(vec3 hdr, float exposure) {
+  vec3 x = max(hdr, vec3(0.0)) * exposure;
+  vec3 perChan = vec3(acesScalar(x.r), acesScalar(x.g), acesScalar(x.b));
+  float lum = dot(x, vec3(0.2126, 0.7152, 0.0722));
+  if (lum < 1e-5) return vec3(0.0);
+  float mappedLum = acesScalar(lum) * 0.88;
+  vec3 huePreserving = clamp(x * (mappedLum / lum), 0.0, 0.94);
+  float peakBlend = smoothstep(0.6, 2.2, lum) * 0.30;
+  return mix(huePreserving, perChan, peakBlend);
+}
 
 float phaseRayleigh(float cosTheta) {
   return 0.0596831036 * (1.0 + cosTheta * cosTheta);
@@ -31,7 +48,7 @@ vec3 sampleDensity(float h, float limbWeight) {
   float topMask = 1.0 - smoothstep(0.0155, 0.0280, safeH);
   float dR = exp(-safeH / H_RAYLEIGH);
   float dLimb = limbWeight * 0.16 * exp(-safeH / H_LIMB_EXT) * topMask;
-  float dM = exp(-safeH / H_MIE) * (1.0 - smoothstep(0.005, 0.012, safeH));
+  float dM = exp(-safeH / H_MIE) * (1.0 - smoothstep(0.004, 0.010, safeH));
   float dO = ozoneDensity(safeH);
   return vec3(dR + dLimb, dM, dO);
 }
@@ -68,7 +85,7 @@ vec3 sunOpticalDepth(vec3 p, float h, vec3 sunDir, float limbWeight, out float s
 }
 
 // Integrates Rayleigh + Mie in-scattering along [tNear, tFar] in Earth-radius units.
-// Uses quadratic step clustering near dense lower layers when inside atmosphere.
+// Uses 12-step exact segment transmittance to avoid grazing blue quadrature collapse.
 void integrateAtmosphere(
   vec3 ro,
   vec3 rd,
@@ -80,17 +97,18 @@ void integrateAtmosphere(
   out vec3 scatter,
   out vec3 transmittance
 ) {
-  const int STEPS = 7;
+  const int STEPS = 12;
   float span = max(0.0, tFar - tNear);
   float b = dot(ro, rd);
   float cosTheta = dot(rd, sunDir);
   float pR = phaseRayleigh(cosTheta);
-  float pM = phaseMie(cosTheta, 0.78);
+  float pM = min(phaseMie(cosTheta, 0.76), 0.70);
   bool clusterNear = (tNear <= 1e-6);
 
   vec3 odView = vec3(0.0);
   vec3 sumR = vec3(0.0);
   vec3 sumM = vec3(0.0);
+  float msBlue = 0.0;
   float prevT = tNear;
 
   for (int i = 1; i <= STEPS; i++) {
@@ -108,23 +126,34 @@ void integrateAtmosphere(
 
     vec3 d = sampleDensity(h, limbWeight);
     vec3 stepOd = d * dt;
-    vec3 midOdView = odView + stepOd * 0.5;
+    vec3 startOd = odView;
     odView += stepOd;
 
     float sunVis = 1.0;
     vec3 odSun = sunOpticalDepth(p, h, sunDir, limbWeight, sunVis);
     if (sunVis > 0.001) {
-      vec3 tau = BETA_R * (midOdView.x + odSun.x)
-               + BETA_M * 1.15 * (midOdView.y + odSun.y)
-               + BETA_OZONE * (midOdView.z + odSun.z);
-      vec3 atten = exp(-tau) * sunVis;
+      vec3 tauStart = BETA_R * (startOd.x + odSun.x)
+                    + BETA_M * 1.15 * (startOd.y + odSun.y)
+                    + BETA_OZONE * (startOd.z + odSun.z);
+      vec3 stepTau = BETA_R * stepOd.x + BETA_M * 1.15 * stepOd.y + BETA_OZONE * stepOd.z;
+      vec3 safeTau = max(stepTau, vec3(1e-4));
+      vec3 stepTrans = mix(1.0 - 0.5 * stepTau, (1.0 - exp(-stepTau)) / safeTau, step(vec3(1e-4), stepTau));
+      vec3 atten = exp(-tauStart) * stepTrans * sunVis;
       sumR += d.x * atten * dt;
       sumM += d.y * atten * dt;
+
+      float pDotSun = dot(p, sunDir) / r;
+      float dayFactor = smoothstep(0.18, 0.55, pDotSun) * (1.0 - smoothstep(0.015, 0.025, h));
+      float vTauB = BETA_R.b * startOd.x;
+      float sTauB = BETA_R.b * stepOd.x;
+      float sTransB = sTauB > 1e-4 ? (1.0 - exp(-sTauB)) / sTauB : 1.0 - 0.5 * sTauB;
+      msBlue += d.x * exp(-vTauB) * sTransB * dayFactor * dt;
     }
   }
 
   vec3 viewTau = BETA_R * odView.x + BETA_M * 1.15 * odView.y + BETA_OZONE * odView.z;
   transmittance = exp(-viewTau);
-  scatter = 16.5 * (sumR * BETA_R * pR + sumM * BETA_M * pM);
+  vec3 msFill = vec3(0.22, 0.58, 1.0) * (msBlue * BETA_R.b * 0.022);
+  scatter = 16.5 * (sumR * BETA_R * pR + sumM * BETA_M * pM + msFill);
 }
 `;

@@ -2,16 +2,17 @@
 import { stages } from './parts.js';
 import { burnSegment } from './propulsion.js';
 
-export function dryMass(stage) {
-  if (stage.parts) return stage.parts.reduce((mass, part) => mass + part.dryMass, 0);
+// Non-propellant mass includes the remaining ablative liner (full for assembly estimates).
+export function dryMass(stage, ablator = stage.shield?.ablator ?? 0) {
+  if (stage.parts) return stage.parts.reduce((mass, part) => mass + part.dryMass, ablator);
   const { engine, tank, structure, decoupler } = stage;
   return engine.dryMass + tank.dryMass + structure.dryMass + (decoupler?.dryMass ?? 0);
 }
 
-export function attachedDryMass(activeStage, fuel, vehicle = stages, solids = []) {
+export function attachedDryMass(activeStage, fuel, vehicle = stages, solids = [], ablator = []) {
   return vehicle.slice(activeStage).reduce((mass, stage, offset) => {
     const i = activeStage + offset;
-    return mass + dryMass(stage) + (offset ? fuel[i] + (solids[i] ?? 0) : 0);
+    return mass + dryMass(stage, ablator[i]) + (offset ? fuel[i] + (solids[i] ?? 0) : 0);
   }, 0);
 }
 

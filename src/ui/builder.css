@@ -46,7 +46,7 @@
 .vab-library, .vab-assembly { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .vab-library > header, .vab-assembly > header { padding: 14px 13px 10px; }
 .vab-workspace header p { color: var(--soft); font-size: 11px; margin-top: 3px; }
-.vab-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 0 9px 9px; }
+.vab-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 0 9px 9px; }
 .vab-tabs button { font-size: 10px; padding: 6px 2px; }
 .vab-tabs button[aria-pressed=true] { border-color: #507e78; color: #c4ffea; background: #23423e; }
 .vab-parts, .vab-stack { padding: 0 9px 10px; display: grid; align-content: start; gap: 5px; overflow: auto; }
@@ -59,6 +59,8 @@
 .part-icon.pod::before { clip-path: polygon(34% 0, 66% 0, 100% 72%, 100% 100%, 0 100%, 0 72%); border-bottom: 3px solid #82c6e9; }
 .part-icon.engine::before { clip-path: polygon(0 0,100% 0,100% 27%,65% 27%,100% 100%,0 100%,35% 27%,0 27%); background: #b8a283; }
 .part-icon.booster::before { background: #e5bf84; clip-path: polygon(0 21%,22% 0,44% 21%,44% 100%,0 100%,0 21%,56% 21%,78% 0,100% 21%,100% 100%,56% 100%,56% 21%); }
+.part-icon.shield::before { height: 8px; width: 17px; border-radius: 1px 1px 70% 70%; background: #af826a; }
+.part-icon.chutes::before { height: 12px; width: 17px; border-radius: 12px 12px 2px 2px; background: repeating-linear-gradient(90deg,#e77746 0 4px,#ece0c5 4px 7px); }
 .part-icon.nose::before { clip-path: polygon(50% 0,100% 100%,0 100%); }
 .part-icon.decoupler::before { height: 7px; background: #ddae72; border-block: 2px solid #71868e; }
 

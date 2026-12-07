@@ -75,7 +75,7 @@ function stageHeatingShell(stage, stageAbove, material) {
   const group = new Group();
   const parts = layoutParts(stage);
   let y = 0;
-  for (const type of ['engine', 'tank', 'pod', 'nose', 'decoupler']) {
+  for (const type of ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler']) {
     for (const part of parts.filter(item => item.type === type)) {
       const pad = 0.04;
       const r = (type === 'decoupler'
@@ -87,7 +87,7 @@ function stageHeatingShell(stage, stageAbove, material) {
       else if (type === 'pod') {
         addShell(group, r * 0.51 + pad, r * 1.03 + pad, part.height * 0.80, y + part.height * 0.44, material);
         addShell(group, r * 0.38 + pad, r * 0.51 + pad, part.height * 0.20, y + part.height * 0.91, material);
-      } else if (type === 'tank' || type === 'decoupler') {
+      } else if (['tank', 'decoupler', 'shield', 'chutes'].includes(type)) {
         addShell(group, r * 1.025 + pad, r * 1.025 + pad, part.height, y + part.height * 0.5, material);
       } else if (type === 'engine') {
         addShell(group, r * 0.78 + pad, r * 0.88 + pad, part.height * 0.68, y + part.height * 0.35, material);

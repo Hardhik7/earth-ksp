@@ -1,0 +1,20 @@
+#thermal { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; color: var(--accent); font-size: .85rem; }
+#thermal[hidden] { display: none; }
+#thermal output, #mission-stats dd { font-variant-numeric: tabular-nums; }
+#chute-control, #mission-summary button {
+  border: 1px solid var(--line); border-radius: 5px; padding: .45rem .7rem; background: #17303a;
+}
+#chute-control { width: 100%; margin-top: .5rem; }
+#chute-control:disabled { color: var(--muted); cursor: default; }
+#mission-summary {
+  width: min(25rem, 92vw); max-height: 90vh; padding: 1.6rem; border-radius: 12px;
+  color: inherit; background: #0d1e28; border: 1px solid var(--line);
+}
+#mission-summary::backdrop { background: #041017ad; }
+#mission-summary small { color: var(--mint); text-transform: uppercase; letter-spacing: .14em; }
+#mission-summary h2 { margin: .3rem 0 1.1rem; font-size: 1.8rem; }
+#mission-stats { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
+#mission-stats dt { color: var(--muted); }
+#mission-stats dd { margin: 0; text-align: right; }
+#mission-summary footer { display: flex; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+#summary-launch { color: var(--mint); }

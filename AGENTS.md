@@ -1,4 +1,3 @@
-[PASTE THE ENTIRE AGENTS.MD FROM GPT-6 ASTRA HERE]
 # AGENTS.md
 
 ## Scope and coding rules
@@ -10,7 +9,7 @@ Build a browser-based, Kerbal Space Program-inspired rocket simulator using Vite
 - Physics must run independently of rendering, DOM, and Three.js.
 - Use SI units throughout: metres, seconds, kilograms, newtons, pascals, radians.
 - Runtime must work offline after local dependency installation and build. Bundle all dependencies locally.
-- Never download textures, models, fonts, audio, shaders, or other runtime assets. No CDNs.
+- During development, agents may install npm packages and download public-domain assets into public/assets/. Keep all runtime asset dependencies local in public/assets/ or node_modules/. Never hotlink external URLs at runtime. Cap planet textures at 4096 pixels on the longest side.
 - Do not replace physical behaviour with scripted altitude, velocity, orbital paths, or fuel consumption.
 
 ## Exact constants
@@ -104,9 +103,9 @@ Use analytical Keplerian two-body propagation when warp > 4×, altitude > 140,00
 
 ## Procedural visuals and sound
 
-Generate Earth terrain colours, ocean, clouds, starfield, and atmosphere entirely through CanvasTexture and/or GLSL. Use deterministic seeds.
+Earth visuals may use bundled public-domain assets or procedural CanvasTexture and GLSL. Use deterministic seeds for procedural generation.
 
-Use procedural rocket geometry. Generate optional sound with Web Audio; initialize audio only after user interaction.
+Rocket geometry and optional audio may be generated or sourced locally under the asset rules above. Initialize audio only after user interaction.
 
 Atmosphere and cloud shells are visual effects and must not alter collision radius or physics density.
 

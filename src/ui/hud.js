@@ -1,5 +1,6 @@
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const get = id => document.getElementById(id);
+const velocityOrder = ['auto', 'surface', 'orbit'];
 
 export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, setSas, setVelocityMode, toggleMute }) {
   const pad = get('pad');
@@ -10,16 +11,40 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   const map = get('map');
   const audioToggle = get('audio-toggle');
   const audioLabel = audioToggle?.querySelector('.audio-label');
+  const navReadout = get('nav-readout');
+  const controlsToggle = get('controls-toggle');
+  const controlsDrawer = get('controls-drawer');
   const sasModes = [...document.querySelectorAll('[data-sas]')];
-  const references = [...document.querySelectorAll('[data-reference]')];
-  for (const [button, action] of [[pad, () => setStart(false)], [orbit, () => setStart(true)],
-    [sas, toggleSas], [get('reset'), reset], [map, toggleMap], [get('warp-down'), () => changeWarp(-1)],
-    [get('warp-up'), () => changeWarp(1)], ...(audioToggle && toggleMute ? [[audioToggle, toggleMute]] : []),
+  let currentVelocityMode = 'auto';
+
+  const clickables = [
+    [pad, () => setStart(false)],
+    [orbit, () => setStart(true)],
+    [sas, toggleSas],
+    [get('reset'), reset],
+    [map, toggleMap],
+    [get('warp-down'), () => changeWarp(-1)],
+    [get('warp-up'), () => changeWarp(1)],
+    ...(audioToggle && toggleMute ? [[audioToggle, toggleMute]] : []),
+    ...(navReadout ? [[navReadout, () => {
+      const next = velocityOrder[(velocityOrder.indexOf(currentVelocityMode) + 1) % velocityOrder.length];
+      setVelocityMode(next);
+    }]] : []),
     ...sasModes.map(button => [button, () => setSas(button.dataset.sas)]),
-    ...references.map(button => [button, () => setVelocityMode(button.dataset.reference)])]) {
+  ];
+  for (const [button, action] of clickables) {
     button.addEventListener('click', event => {
       if (event.detail > 0) button.blur();
       action();
+    });
+  }
+
+  if (controlsToggle && controlsDrawer) {
+    controlsToggle.addEventListener('click', event => {
+      if (event.detail > 0) controlsToggle.blur();
+      const open = controlsDrawer.hidden;
+      controlsDrawer.hidden = !open;
+      controlsToggle.setAttribute('aria-expanded', String(open));
     });
   }
 
@@ -37,6 +62,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   }
 
   return (snapshot, { orbitStart, mapView, warp, achieved, muted = false }) => {
+    currentVelocityMode = snapshot.velocityMode;
     const { altitude, surfaceSpeed, orbitalSpeed, fuelRatio, peakTwr, pitch, dynamicPressure } = snapshot.telemetry;
     const kilometers = altitude >= 1000;
     const percent = value => `${Math.round(value * 100)}%`;
@@ -53,7 +79,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     put(outputs.twr, peakTwr.toFixed(2));
     throttleMeter.value = snapshot.throttle;
     fuelMeter.value = fuelRatio;
-    put(status, snapshot.crashed ? 'Impact' : snapshot.landed ? 'On pad' : 'In flight');
+    put(status, snapshot.mission.result ?? (snapshot.landed ? 'On pad' : 'In flight'));
     status.classList.toggle('impact', snapshot.crashed);
     sas.firstChild.nodeValue = snapshot.sas ? 'SAS on ' : 'SAS off ';
     sas.setAttribute('aria-pressed', snapshot.sas);
@@ -61,7 +87,6 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     orbit.setAttribute('aria-pressed', orbitStart);
     map.setAttribute('aria-pressed', mapView);
     for (const button of sasModes) button.setAttribute('aria-pressed', snapshot.sas && button.dataset.sas === snapshot.sasMode);
-    for (const button of references) button.setAttribute('aria-pressed', button.dataset.reference === snapshot.velocityMode);
     put(site, orbitStart ? 'Circular orbit start · 500 km' : 'Equator · 0° N / 0° E');
     const seconds = Math.floor(snapshot.time);
     put(outputs['mission-time'], `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`);

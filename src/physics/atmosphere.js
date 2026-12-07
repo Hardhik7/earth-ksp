@@ -17,10 +17,10 @@ export function dynamicPressure(state) {
   return 0.5 * densityAt(altitudeOf(state.position)) * dot(relative, relative);
 }
 
-export function dragAcceleration(state, diameter, mass) {
+export function dragAcceleration(state, diameter, mass, extraDragArea = 0) {
   const relative = surfaceVelocity(state);
   const area = Math.PI * (diameter / 2) ** 2;
-  return scale(relative, -0.5 * densityAt(altitudeOf(state.position)) * 0.25 * area * length(relative) / mass);
+  return scale(relative, -0.5 * densityAt(altitudeOf(state.position)) * (0.25 * area + extraDragArea) * length(relative) / mass);
 }
 
 const clamp01 = v => Math.max(0, Math.min(1, v));

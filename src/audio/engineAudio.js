@@ -1,5 +1,5 @@
 import { computeAudioParams } from './audioParams.js';
-import { playIgnitionThump, playStageClunk } from './flightCues.js';
+import { playCanopyInflation, playIgnitionThump, playStageClunk } from './flightCues.js';
 import { createCrackleBuffer, createRoarBuffer, createWindBuffer } from './noiseBuffers.js';
 
 function smooth(param, value, now, tau = 0.045) {
@@ -15,6 +15,7 @@ export function createEngineAudio({
   let ctx = null;
   let nodes = null;
   let muted = false;
+  let prevChute = 'packed';
   let prevStage = 0;
   let prevLiquidThrust = 0;
   let prevSolidLit = false;
@@ -143,6 +144,7 @@ export function createEngineAudio({
   }
 
   function reset() {
+    prevChute = 'packed';
     prevStage = 0;
     prevLiquidThrust = 0;
     prevSolidLit = false;
@@ -173,6 +175,9 @@ export function createEngineAudio({
   }
 
   function update(snapshot, options = {}) {
+    const chute = snapshot?.chute?.phase;
+    const opening = chute !== prevChute && (chute === 'drogue' || chute === 'main');
+    prevChute = chute;
     const params = computeAudioParams(snapshot, { ...options, muted });
     const currentStage = snapshot?.activeStage ?? 0;
     const solidLit = Boolean(snapshot?.solidLit && params.solidThrust > 0);
@@ -209,6 +214,7 @@ export function createEngineAudio({
       return params;
     }
 
+    if (opening) playCanopyInflation(ctx, nodes.flightBusGain, nodes.windBuffer, activeCues);
     const stageChanged = currentStage > prevStage;
     if (stageChanged) {
       playStageClunk(ctx, nodes.flightBusGain, nodes.crackleBuffer, activeCues);

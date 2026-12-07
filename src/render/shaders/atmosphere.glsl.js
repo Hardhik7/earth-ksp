@@ -46,19 +46,19 @@ void main() {
   float tFar = -b + sqAtmo;
   if (tFar <= tNear) discard;
 
+  // Cancellation-free clamp against Earth's sphere intersection when looking downward
   float discEarth = b * b - uCEarth;
-  if (discEarth > 0.0) {
-    float tHitEarth = -b - sqrt(discEarth);
-    if (tHitEarth > 0.0) {
-      tFar = min(tFar, tHitEarth);
-    }
+  if (discEarth > 0.0 && b < 0.0) {
+    float tHitEarth = uCEarth / max(1e-6, -b + sqrt(discEarth));
+    tFar = min(tFar, tHitEarth);
   }
   if (tFar <= tNear + 1e-6) discard;
 
   // Expand mesospheric limb visibility only from orbit while keeping 0-100 km ascent physically pure
+  float upDot = dot(rd, uCameraUp);
   float orbitalWeight = smoothstep(70000.0, 220000.0, uCameraAltitude);
-  float minRadSqMinus1 = max(0.0, uCEarth - b * b);
-  float limbProximity = exp(-minRadSqMinus1 * 20.0);
+  float rayMinRadSqM1 = b < 0.0 ? max(0.0, uCEarth - b * b) : uCEarth;
+  float limbProximity = exp(-rayMinRadSqM1 * 20.0) * smoothstep(0.05, -0.05, upDot);
   float limbWeight = orbitalWeight * limbProximity;
 
   vec3 scatter;
@@ -66,14 +66,13 @@ void main() {
   integrateAtmosphere(ro, rd, uCEarth, tNear, tFar, sunDir, limbWeight, scatter, trans);
 
   // Enrich midday zenith sky blue on launchpad and deep dark indigo at 35 km
-  float upDot = dot(rd, uCameraUp);
   float zenithUp = smoothstep(-0.04, 0.50, upDot);
   float sunDay = smoothstep(-0.15, 0.25, dot(uCameraUp, sunDir));
   float lowAlt = 1.0 - smoothstep(1000.0, 22000.0, uCameraAltitude);
   scatter *= mix(vec3(1.0), vec3(0.84, 0.96, 1.18), lowAlt * zenithUp);
 
   float stratoBand = smoothstep(8000.0, 35000.0, uCameraAltitude)
-                   * (1.0 - smoothstep(42000.0, 92000.0, uCameraAltitude));
+                   * (1.0 - smoothstep(42000.0, 82000.0, uCameraAltitude));
   scatter += vec3(0.007, 0.016, 0.064) * stratoBand * sunDay * (0.45 + 0.55 * zenithUp);
 
   // Subtle warm orange-red terminator limb enhancement in orbit right along Earth's twilight arc
@@ -82,8 +81,8 @@ void main() {
     vec3 pTan = normalize(ro + rd * tClosest);
     float tanSun = dot(pTan, sunDir);
     float termBand = exp(-pow((tanSun - 0.02) / 0.16, 2.0));
-    float dayLimb = smoothstep(-0.12, 0.35, tanSun);
-    float minH = minRadSqMinus1 / (sqrt(1.0 + minRadSqMinus1) + 1.0);
+    float dayLimb = smoothstep(0.02, 0.38, tanSun);
+    float minH = rayMinRadSqM1 / (sqrt(1.0 + rayMinRadSqM1) + 1.0);
     float outerFeather = 1.0 - smoothstep(0.010, R_ATMO_NORM - 1.0, minH);
     float haloShell = exp(-minH * 145.0) * outerFeather * outerFeather;
     scatter += vec3(0.08, 0.32, 0.92) * dayLimb * haloShell * orbitalWeight * 0.78;
@@ -91,11 +90,12 @@ void main() {
     scatter *= mix(1.0, outerFeather, orbitalWeight);
   }
 
-  // Pure starry black zenith by 100 km (Karman line) while preserving Earth's limb
-  float karmanZenithFade = 1.0 - smoothstep(70000.0, 100000.0, uCameraAltitude) * zenithUp;
+  // Pure starry black above the limb by 100 km (Karman line) while preserving Earth's limb
+  float spaceUp = smoothstep(-0.12, 0.04, upDot);
+  float karmanZenithFade = 1.0 - smoothstep(70000.0, 100000.0, uCameraAltitude) * spaceUp;
   scatter *= mix(1.0, karmanZenithFade, 1.0 - limbProximity * orbitalWeight);
 
-  vec3 color = vec3(1.0) - exp(-scatter * 1.48);
+  vec3 color = toneMapHDR(scatter, ATMOSPHERE_EXPOSURE);
   gl_FragColor = vec4(color, 1.0);
 
   #include <tonemapping_fragment>

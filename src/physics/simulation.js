@@ -1,102 +1,31 @@
-﻿import { burnSegment } from '../rocket/propulsion.js';
+import { advanceFlight, followGround } from './flight.js';
+import { recordFlight, updateThermal } from './recovery.js';
+import { orbitalElements } from './orbit.js';
+import { burnSegment } from '../rocket/propulsion.js';
 import { separate } from '../rocket/staging.js';
 import { burnSchedule } from '../rocket/burnTime.js';
 import { attachedDryMass } from '../rocket/vehicle.js';
 import { dragAcceleration, dynamicPressure } from './atmosphere.js';
 import { referenceVelocity, steeringRate, thrustAxis, velocityModeOf } from './attitude.js';
-import { ATMOSPHERE_TOP, EARTH_RADIUS, EARTH_ROTATION_RATE, PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './constants.js';
-import { groundVelocity, rotateEarth, surfaceVelocity } from './earthFrame.js';
+import { ATMOSPHERE_TOP, EARTH_RADIUS, PHYSICS_STEP, RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from './constants.js';
+import { groundVelocity, surfaceVelocity } from './earthFrame.js';
 import { contactTime, impactPosition } from './events.js';
 import { gravity } from './gravity.js';
 import { inboundCrossingTime, propagateKepler } from './kepler.js';
 import { integrate } from './rk4.js';
-import { editNode, placeNode, recordImpulse } from './maneuver.js';
+import { editNode, placeNode } from './maneuver.js';
+import { canopyArea, packStageIndex } from './recovery.js';
 import { altitudeOf, createState, elevation } from './state.js';
 import { add, dot, length, rotate, rotateLocal, scale, unit } from './vectors.js';
 
 const clamp01 = n => Math.max(0, Math.min(1, n));
 const boundary = EARTH_RADIUS + ATMOSPHERE_TOP;
 
-function followGround(body, dt) {
-  body.position = rotateEarth(body.position, EARTH_ROTATION_RATE * dt);
-  body.velocity = groundVelocity(body.position);
-  const angle = EARTH_ROTATION_RATE * dt / 2;
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
-  const { x, y, z, w } = body.attitude;
-  body.attitude = { x: c * x + s * z, y: c * y + s * w, z: c * z - s * x, w: c * w - s * y };
-}
-
-function advanceFlight(state, dt) {
-  const i = state.activeStage;
-  const stage = state.vehicle[i];
-  const baseMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids);
-  if (state.throttle > 0 && state.solids[i] > 0) state.solidLit = true;
-  const axis = rotate(thrustAxis, state.attitude);
-  function split(duration, segment, epoch) {
-    const start = { position: state.position, velocity: state.velocity, fuel: state.fuel[i] + state.solids[i] };
-    const sample = time => integrate(start, time, (point, offset) => {
-      const mass = baseMass + Math.max(0, point.fuel);
-      const acceleration = add(gravity(point.position), dragAcceleration(point, stage.dragArea ?? stage.diameter, mass));
-      const attitude = rotateLocal(state.attitude, state.angularVelocity, offset);
-      return {
-        position: point.velocity,
-        velocity: add(acceleration, scale(rotate(thrustAxis, attitude), segment.thrust / mass)),
-        fuel: -segment.flow,
-      };
-    });
-    const end = sample(duration);
-    const contact = contactTime(start, end, duration, sample, epoch);
-    const final = contact === null ? end : sample(contact);
-    const remaining = segment.remaining(contact ?? duration);
-    if (state.maneuver && segment.thrust) {
-      const burnTime = contact ?? duration;
-      const midpoint = rotateLocal(state.attitude, state.angularVelocity, burnTime / 2);
-      state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), baseMass + start.fuel, burnTime);
-    }
-    state.fuel[i] = remaining.fuel;
-    state.solids[i] = remaining.solidFuel;
-    state.position = final.position;
-    state.velocity = final.velocity;
-    state.attitude = rotateLocal(state.attitude, state.angularVelocity, contact ?? duration);
-    state.maxQ = Math.max(state.maxQ, dynamicPressure(state));
-    if (contact !== null) {
-      state.position = impactPosition(state.position, epoch + contact);
-      state.velocity = groundVelocity(state.position);
-      state.throttle = 0;
-      state.crashed = true;
-      followGround(state, duration - contact);
-    }
-  }
-
-  let elapsed = 0;
-  while (elapsed < dt && !state.crashed) {
-    const segment = burnSegment(stage, state.throttle, state.fuel[i], state.solids[i], state.solidLit, dt - elapsed);
-    const { duration, thrust } = segment;
-    if (state.landed) {
-      const radial = unit(state.position);
-      const support = length(gravity(state.position)) + dot(groundVelocity(state.velocity), radial);
-      const supportedMass = baseMass + state.fuel[i] + state.solids[i];
-      if (thrust * dot(axis, radial) > supportedMass * support) state.landed = false;
-    }
-    if (state.landed) {
-      const remaining = segment.remaining(duration);
-      state.fuel[i] = remaining.fuel;
-      state.solids[i] = remaining.solidFuel;
-      followGround(state, duration);
-    } else {
-      split(duration, segment, state.time + elapsed);
-    }
-    elapsed += duration;
-  }
-  if (elapsed < dt) followGround(state, dt - elapsed);
-}
-
 function advanceDebris(debris, dt, epoch, vehicle) {
   if (debris.landed) return followGround(debris, dt);
   const stage = vehicle[debris.stage];
   const diameter = stage.dragArea ?? stage.diameter;
-  const mass = debris.dryMass + debris.fuel;
+  const mass = debris.dryMass + debris.fuel + debris.ablator;
   const start = { position: debris.position, velocity: debris.velocity, fuel: debris.fuel };
   const sample = time => integrate(start, time, point => ({
     position: point.velocity,
@@ -141,6 +70,10 @@ export function createSimulation(orbit = false, vehicle) {
   }
 
   function applyCommands(commands) {
+    if (state.mission.result) return;
+    if (commands.armChutes && state.chute.phase === 'packed' && state.vehicle.slice(state.activeStage).some(s => s.chutes)) {
+      state.chute.phase = 'armed';
+    }
     if ('nodeEpoch' in commands || commands.editNode || commands.deleteNode || commands.stage) burnWarpStop = null;
     if ('nodeEpoch' in commands) state.maneuver = placeNode(state, commands.nodeEpoch) ?? state.maneuver;
     if (state.maneuver && commands.editNode) state.maneuver = editNode(state.maneuver, commands.editNode);
@@ -162,19 +95,19 @@ export function createSimulation(orbit = false, vehicle) {
   }
 
   function step(commands = {}, dt = PHYSICS_STEP) {
+    if (state.mission.result) return;
     rails = null;
     enteredAtmosphere = false;
     applyCommands(commands);
-    if (!state.crashed) {
-      state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * dt);
-      state.angularVelocity = steeringRate(state, commands, dt);
-      advanceFlight(state, dt);
-    } else followGround(state, dt);
+    state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * dt);
+    state.angularVelocity = steeringRate(state, commands, dt);
+    dt = advanceFlight(state, dt);
     for (const debris of state.debris) advanceDebris(debris, dt, state.time, state.vehicle);
     state.time += dt;
   }
 
   function warpLimit(input = {}) {
+    if (state.mission.result) return RAILS_WARP_THRESHOLD;
     const i = state.activeStage;
     const stage = state.vehicle[i];
     const throttle = input.throttleAxis > 0 ? 1 : state.throttle;
@@ -192,6 +125,8 @@ export function createSimulation(orbit = false, vehicle) {
     const entry = rails.epoch + rails.entry;
     const end = Math.min(state.time + duration, entry, burnWarpStop ?? Infinity);
     const dt = end - state.time;
+    const orbit = orbitalElements(state);
+    if (orbit?.ap?.eta != null && orbit.ap.eta <= dt) state.mission.maxAltitude = Math.max(state.mission.maxAltitude, orbit.ap.altitude);
     Object.assign(state, propagateKepler(rails, end - rails.epoch));
     if (dt > 0) {
       state.angularVelocity = steeringRate(state, input, dt);
@@ -199,6 +134,8 @@ export function createSimulation(orbit = false, vehicle) {
       for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle);
     }
     state.time = end;
+    recordFlight(state);
+    updateThermal(state, dt);
     if (end === burnWarpStop || end === entry) burnWarpStop = null;
     if (end === entry) {
       enteredAtmosphere = true;
@@ -216,9 +153,25 @@ export function createSimulation(orbit = false, vehicle) {
     const solidFuel = state.solids[i];
     const maxThrust = state.crashed ? 0 : burnSegment(stage, 1, fuel, solidFuel, true).thrust;
     const { liquidThrust, solidThrust } = burnSegment(stage, state.throttle, fuel, solidFuel, state.solidLit);
+    const totalThrust = state.crashed ? 0 : liquidThrust + solidThrust;
+    const totalMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids, state.ablator) + fuel + solidFuel;
     const capacity = stage.tank.capacity + (stage.booster?.capacity ?? 0);
+    let gForce = 0;
+    if (state.landed && !state.crashed) {
+      const radial = unit(state.position);
+      const support = length(gravity(state.position)) + dot(groundVelocity(state.velocity), radial);
+      gForce = dot(radial, axis) * support / SURFACE_GRAVITY;
+    } else if (!state.crashed && totalMass > 0) {
+      const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
+      const drag = dragAcceleration(state, stage.dragArea ?? stage.diameter, totalMass, canopyArea(packStage, state.chute, state.chute.inflation));
+      gForce = dot(add(drag, scale(axis, totalThrust / totalMass)), axis) / SURFACE_GRAVITY;
+    }
     return {
       ...state,
+      mission: { ...state.mission },
+      chute: { ...state.chute },
+      skinTemperature: [...state.skinTemperature],
+      ablator: [...state.ablator],
       burn: burnSchedule(state),
       position: { ...state.position },
       velocity: { ...state.velocity },
@@ -238,9 +191,10 @@ export function createSimulation(orbit = false, vehicle) {
         velocityMode: velocityModeOf(state),
         referenceVelocity: referenceVelocity(state),
         fuelRatio: capacity ? (fuel + solidFuel) / capacity : 0,
-        peakTwr: maxThrust / ((attachedDryMass(i, state.fuel, state.vehicle, state.solids) + fuel + solidFuel) * length(gravity(state.position))),
+        peakTwr: maxThrust / (totalMass * length(gravity(state.position))),
         pitch: elevation(state.position, axis),
         dynamicPressure: dynamicPressure(state),
+        gForce,
       },
     };
   }

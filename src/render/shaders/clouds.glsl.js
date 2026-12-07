@@ -90,12 +90,17 @@ void main() {
   float distMeters = length(vToFragment);
   vec3 rd = vToFragment / max(distMeters, 1e-4);
 
-  // Fade smoothly while passing directly through the 13.5 km cloud deck
+  // Fade smoothly while passing through the 13.5 km deck and suppress grazing horizon stacking
   float deckDist = abs(uCameraAltitude - 13500.0);
   float deckFade = smoothstep(1800.0, 6500.0, deckDist);
-  float ndotv = abs(dot(N, -rd));
-  float horizonFade = smoothstep(0.04, 0.28, ndotv);
   if (deckFade < 0.01) discard;
+
+  float ndotv = abs(dot(N, -rd));
+  float fromBelow = 1.0 - smoothstep(10000.0, 18000.0, uCameraAltitude);
+  float highAlt = smoothstep(15000.0, 35000.0, uCameraAltitude);
+  // Above 13.5 km, rays clearing Earth's limb always have ndotv <= 0.065; fade strictly inside Earth's disk
+  float horizonFade = smoothstep(mix(0.068, 0.14, highAlt), mix(0.32, 0.48, highAlt), ndotv);
+  if (horizonFade < 0.005) discard;
 
   float drift = uTime * 0.008;
   float density = cloudDensity(normalize(vLocalDir), drift);
@@ -107,19 +112,18 @@ void main() {
   vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.70 * sunOd.y + BETA_OZONE * sunOd.z));
   float wrapDiff = smoothstep(-0.14, 0.30, ndotl);
   vec3 sunsetWarm = mix(vec3(1.22, 0.44, 0.18), vec3(1.0, 0.98, 0.96), smoothstep(-0.04, 0.28, ndotl));
-  vec3 litCloud = vec3(0.95, 0.97, 1.0) * (vec3(0.008, 0.012, 0.020) + wrapDiff * sunTrans * sunsetWarm * 1.35);
+  vec3 litCloud = vec3(0.95, 0.97, 1.0) * (vec3(0.010, 0.014, 0.022) + wrapDiff * sunTrans * sunsetWarm * 1.48);
 
   // Softly blend underside clouds into sky when viewed from launchpad
-  float fromBelow = 1.0 - smoothstep(10000.0, 18000.0, uCameraAltitude);
-  litCloud = mix(litCloud, mix(litCloud, vec3(0.82, 0.89, 0.98), 0.28), fromBelow);
+  litCloud = mix(litCloud, mix(litCloud, vec3(0.82, 0.89, 0.98), 0.24), fromBelow);
 
-  // Gentle orbital limb tint without washing out cloud contrast
-  float grazing = pow(1.0 - ndotv, 2.8);
-  vec3 limbTint = mix(vec3(1.0, 0.45, 0.18), vec3(0.32, 0.64, 1.0), smoothstep(-0.06, 0.28, ndotl));
-  litCloud = mix(litCloud, limbTint * 0.95, grazing * 0.35 * (1.0 - fromBelow));
+  // Gentle grazing atmospheric blend without brightening into a white rim
+  float grazing = pow(1.0 - ndotv, 2.4);
+  vec3 limbTint = mix(vec3(0.95, 0.48, 0.22), vec3(0.45, 0.74, 0.98), smoothstep(-0.04, 0.28, ndotl));
+  litCloud = mix(litCloud, limbTint * 0.85, grazing * 0.28 * (1.0 - fromBelow));
 
-  vec3 color = vec3(1.0) - exp(-litCloud * 1.32);
-  float alpha = density * mix(0.84, 0.48, fromBelow) * deckFade * mix(0.92, horizonFade, fromBelow);
+  vec3 color = toneMapHDR(litCloud, ATMOSPHERE_EXPOSURE);
+  float alpha = density * mix(0.76, 0.46, fromBelow) * deckFade * horizonFade * mix(1.0, 0.86, highAlt);
 
   gl_FragColor = vec4(color, alpha);
 

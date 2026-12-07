@@ -1,94 +1,30 @@
 import { thrustAxis } from '../physics/attitude.js';
 import { localFrame } from '../physics/earthFrame.js';
-import { add, dot, length, rotate, scale, unit, vec } from '../physics/vectors.js';
+import { add, dot, length, rotate, scale, vec } from '../physics/vectors.js';
+import { createNavballBezel } from './navballBezel.js';
+import { createSpherePainter, drawMarker, drawReticle, drawRotatedLabel, smoothstep, strokeWorldArc } from './navballCanvas.js';
 
-const diameter = 192;
-const radius = 92;
-const center = diameter / 2;
-const rad = Math.PI / 180;
-
-function spherePixels(context) {
-  const pixels = context.createImageData(diameter, diameter);
-  const normals = [];
-  for (let y = 0; y < diameter; y++) {
-    for (let x = 0; x < diameter; x++) {
-      const u = (x - center + 0.5) / radius;
-      const v = (center - y - 0.5) / radius;
-      if (u * u + v * v > 1) continue;
-      const w = Math.sqrt(1 - u * u - v * v);
-      const light = 0.69 + 0.29 * Math.max(0, -0.25 * u + 0.42 * v + 0.86 * w);
-      normals.push([u, v, w, light, (y * diameter + x) * 4]);
-    }
-  }
-  return ([u, v, w]) => {
-    const data = pixels.data;
-    for (const [x, y, z, light, i] of normals) {
-      const height = x * u + y * v + z * w;
-      const sky = height >= 0;
-      const horizon = Math.max(0, 1 - Math.abs(height) * 10) * 29;
-      data[i] = (sky ? 39 : 156) * light + horizon;
-      data[i + 1] = (sky ? 118 : 102) * light + horizon;
-      data[i + 2] = (sky ? 180 : 59) * light + horizon;
-      data[i + 3] = 255;
-    }
-    context.putImageData(pixels, 0, 0);
-  };
-}
+const SIZE = 200;
+const CENTER = SIZE / 2;
+const RADIUS = 97;
+const RAD = Math.PI / 180;
+const SECTORS = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5];
+const MAJOR_PITCHES = [-75, -60, -45, -30, -20, -10, 10, 20, 30, 45, 60, 75];
+const MINOR_PITCHES = [-67.5, -52.5, -37.5, -25, -15, -5, 5, 15, 25, 37.5, 52.5, 67.5];
+const HEADINGS = [[0, 'N'], [45, '45'], [90, '90'], [135, '135'], [180, '180'], [225, '225'], [270, '270'], [315, '315']];
 
 export function createNavball(canvas) {
-  canvas.width = canvas.height = diameter;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = canvas.height = Math.round(SIZE * dpr);
   const ctx = canvas.getContext('2d');
-  const paintSphere = spherePixels(ctx);
+  const paintSphere = createSpherePainter();
+  const bezelSvg = document.getElementById('navball-bezel');
+  const updateBezel = bezelSvg ? createNavballBezel(bezelSvg) : null;
   const headingOutput = document.getElementById('heading');
   const speedOutput = document.getElementById('nav-speed');
   const modeOutput = document.getElementById('nav-mode');
-
-  function textAt(label, x, y, color) {
-    ctx.fillStyle = color;
-    ctx.fillText(label, x, y);
-  }
-
-  function marker(vector, sign, basis, maneuver = false) {
-    const [right, top, forward] = basis;
-    const direction = scale(unit(vector), sign);
-    const x = dot(direction, right);
-    const y = dot(direction, top);
-    const rear = dot(direction, forward) < 0;
-    const factor = rear ? 0.88 / (Math.hypot(x, y) || 1) : 1;
-    const px = rear && Math.hypot(x, y) < 1e-5 ? center : center + x * radius * factor;
-    const py = rear && Math.hypot(x, y) < 1e-5 ? center + radius * 0.88 : center - y * radius * factor;
-    ctx.save();
-    ctx.translate(px, py);
-    if (rear) ctx.globalAlpha = 0.62;
-    ctx.strokeStyle = maneuver ? '#7bddff' : '#dafa80';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    if (maneuver) {
-      ctx.lineWidth = 2.6;
-      ctx.moveTo(0, -9);
-      ctx.lineTo(8, 0);
-      ctx.lineTo(0, 9);
-      ctx.lineTo(-8, 0);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
-    ctx.arc(0, 0, 7, 0, 2 * Math.PI);
-    for (let i = 0; i < 3; i++) {
-      const a = i * Math.PI * 2 / 3 - Math.PI / 2 + (sign > 0 ? 0 : Math.PI);
-      ctx.moveTo(7 * Math.cos(a), 7 * Math.sin(a));
-      ctx.lineTo(12 * Math.cos(a), 12 * Math.sin(a));
-    }
-    if (sign < 0) {
-      ctx.moveTo(-3, -3); ctx.lineTo(3, 3);
-      ctx.moveTo(-3, 3); ctx.lineTo(3, -3);
-    } else {
-      ctx.moveTo(-2, 0); ctx.lineTo(2, 0);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
+  const refTag = document.getElementById('nav-ref-tag');
+  const readoutBtn = document.getElementById('nav-readout');
 
   return snapshot => {
     const { up, north, east } = localFrame(snapshot.position);
@@ -96,62 +32,111 @@ export function createNavball(canvas) {
     const top = rotate(vec(0, 0, 1), snapshot.attitude);
     const forward = rotate(thrustAxis, snapshot.attitude);
     const aim = Math.abs(dot(up, forward)) < 0.999999 ? forward : top;
-    const heading = (Math.atan2(dot(aim, east), dot(aim, north)) / rad + 360) % 360;
-    const { referenceVelocity, velocityMode } = snapshot.telemetry;
-    headingOutput.textContent = `${String(Math.round(heading) % 360).padStart(3, '0')}°`;
-    speedOutput.textContent = `${Math.round(length(referenceVelocity))} m/s`;
-    modeOutput.textContent = velocityMode === 'surface' ? 'Surface' : 'Orbit';
+    const heading = (Math.atan2(dot(aim, east), dot(aim, north)) / RAD + 360) % 360;
+    const { referenceVelocity, velocityMode, gForce = 0 } = snapshot.telemetry;
 
-    paintSphere([dot(up, right), dot(up, top), dot(up, forward)]);
-    const point = (pitch, azimuth) => {
-      const horizontal = add(scale(north, Math.cos(azimuth)), scale(east, Math.sin(azimuth)));
-      const world = add(scale(up, Math.sin(pitch)), scale(horizontal, Math.cos(pitch)));
-      return { x: center + radius * dot(world, right), y: center - radius * dot(world, top), z: dot(world, forward) };
+    headingOutput.textContent = `${String(Math.round(heading) % 360).padStart(3, '0')}°`;
+    speedOutput.textContent = `${length(referenceVelocity).toFixed(1)} m/s`;
+    modeOutput.textContent = velocityMode === 'surface' ? 'Surface' : 'Orbit';
+    if (refTag) refTag.hidden = snapshot.velocityMode !== 'auto';
+    if (readoutBtn) {
+      readoutBtn.title = snapshot.velocityMode === 'auto'
+        ? 'Velocity: Auto (Surface <= 40 km, Orbit > 40 km) — click to cycle'
+        : `Velocity: ${modeOutput.textContent} (locked) — click to cycle`;
+    }
+    updateBezel?.(snapshot.throttle, gForce);
+
+    const point = (pitchRad, azRad) => {
+      const horiz = add(scale(north, Math.cos(azRad)), scale(east, Math.sin(azRad)));
+      const world = add(scale(up, Math.sin(pitchRad)), scale(horiz, Math.cos(pitchRad)));
+      return { x: CENTER + RADIUS * dot(world, right), y: CENTER - RADIUS * dot(world, top), z: dot(world, forward) };
     };
-    ctx.font = '650 10px system-ui';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let pitch = -75; pitch <= 75; pitch += 15) {
-      ctx.beginPath();
-      let visible = false;
-      for (let az = 0; az <= 360; az += 3) {
-        const p = point(pitch * rad, az * rad);
-        if (p.z >= 0) {
-          if (visible) ctx.lineTo(p.x, p.y);
-          else ctx.moveTo(p.x, p.y);
-        }
-        visible = p.z >= 0;
+    const tangent = (pitchRad, azRad) => {
+      const a = point(pitchRad, azRad - 0.04);
+      const b = point(pitchRad, azRad + 0.04);
+      return Math.atan2(b.y - a.y, b.x - a.x);
+    };
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CENTER, CENTER, RADIUS, 0, 2 * Math.PI);
+    ctx.clip();
+
+    const sphereImg = paintSphere([dot(up, right), dot(up, top), dot(up, forward)]);
+    ctx.drawImage(sphereImg, CENTER - RADIUS, CENTER - RADIUS, RADIUS * 2, RADIUS * 2);
+
+    for (const pitch of [-60, -30, 30, 60]) strokeWorldArc(ctx, az => point(pitch * RAD, az * RAD), 0, 360, 4, 'rgba(255,255,255,0.22)', 0.8);
+    for (const az of [45, 90, 135, 180, 225, 270, 315]) strokeWorldArc(ctx, p => point(p * RAD, az * RAD), -85, 85, 4, 'rgba(255,255,255,0.34)', 0.9);
+    strokeWorldArc(ctx, p => point(p * RAD, 0), -89, 89, 3, '#f49b1a', 3.0);
+    strokeWorldArc(ctx, az => point(0, az * RAD), 0, 360, 3, '#ffffff', 2.4);
+    for (let az = 0; az < 360; az += 15) {
+      if (az % 45 !== 0) strokeWorldArc(ctx, p => point(p * RAD, az * RAD), -2.4, 2.4, 2.4, 'rgba(255,255,255,0.8)', 1.2);
+    }
+
+    for (const [az, label] of HEADINGS) {
+      const p = point(6.2 * RAD, az * RAD);
+      if (p.z > 0.14) {
+        drawRotatedLabel(ctx, label, p.x, p.y, tangent(6.2 * RAD, az * RAD), smoothstep(0.14, 0.34, p.z), az === 0 ? '#ffe5a8' : '#ffffff', '700 13px system-ui');
       }
-      ctx.strokeStyle = pitch === 0 ? '#fff6da' : '#f6ffff80';
-      ctx.lineWidth = pitch === 0 ? 1.7 : 0.8;
-      ctx.stroke();
-      if (pitch === 0) for (const az of [0, 90, 180, 270]) {
-        const p = point(pitch * rad, az * rad);
-        if (p.z > 0.23) textAt(['N', 'E', 'S', 'W'][az / 90], p.x, p.y - 6, '#fff');
+    }
+    for (const northPitch of [-52, 52]) {
+      const p = point(northPitch * RAD, 0);
+      if (p.z > 0.28) {
+        drawRotatedLabel(ctx, 'N', p.x, p.y, tangent(northPitch * RAD, 0), smoothstep(0.28, 0.48, p.z), '#ffe5a8', '700 11px system-ui');
       }
-      if (pitch !== 0) {
-        const label = point(pitch * rad, (heading - 16) * rad);
-        if (label.z > 0.35 && Math.hypot(label.x - center, label.y - center) > 17) {
-          textAt(String(pitch), label.x, label.y - 5, '#fff');
+    }
+
+    for (const [idx, sectorAz] of SECTORS.entries()) {
+      for (const pitch of MINOR_PITCHES) {
+        const span = 3.0 / Math.max(0.3, Math.cos(pitch * RAD));
+        const tickAz = sectorAz - 7.5;
+        strokeWorldArc(ctx, az => point(pitch * RAD, az * RAD), tickAz - span, tickAz + span, span, 'rgba(255,255,255,0.72)', 1.1);
+      }
+      for (const pitch of MAJOR_PITCHES) {
+        const cosP = Math.max(0.26, Math.cos(pitch * RAD));
+        const tickAz = sectorAz - 7.5;
+        const span = Math.min(15, 5.6 / cosP);
+        strokeWorldArc(ctx, az => point(pitch * RAD, az * RAD), tickAz - span, tickAz + span, span, 'rgba(255,255,255,0.95)', 1.65);
+        if (Math.abs(pitch) >= 60 && idx % 2 === 1) continue;
+        const labelAz = sectorAz + Math.min(13, 7.2 / cosP);
+        const p = point(pitch * RAD, labelAz * RAD);
+        if (p.z > 0.20) {
+          drawRotatedLabel(ctx, String(pitch), p.x, p.y, tangent(pitch * RAD, labelAz * RAD), smoothstep(0.20, 0.40, p.z), '#ffffff', '700 10.5px system-ui');
         }
       }
     }
-    ctx.beginPath();
-    ctx.arc(center, center, radius - 1, 0, 2 * Math.PI);
-    ctx.strokeStyle = '#c6d5d8b0';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+
+    for (const pole of [89.99, -89.99]) {
+      const p = point(pole * RAD, 0);
+      if (p.z > 0.25) {
+        ctx.save();
+        ctx.globalAlpha = smoothstep(0.25, 0.5, p.z);
+        ctx.strokeStyle = pole > 0 ? '#ffffffcc' : '#ffcf99cc';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y);
+        ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     if (length(referenceVelocity) > 0.1) {
-      marker(referenceVelocity, -1, [right, top, forward]);
-      marker(referenceVelocity, 1, [right, top, forward]);
+      drawMarker(ctx, referenceVelocity, -1, [right, top, forward], CENTER, RADIUS);
+      drawMarker(ctx, referenceVelocity, 1, [right, top, forward], CENTER, RADIUS);
     }
-    if (snapshot.burn?.remaining > 1e-8) marker(snapshot.maneuver.remaining, 1, [right, top, forward], true);
-    ctx.strokeStyle = '#ffd185';
-    ctx.lineWidth = 2.1;
-    ctx.beginPath();
-    ctx.moveTo(center - 24, center); ctx.lineTo(center - 9, center); ctx.lineTo(center - 5, center + 4);
-    ctx.moveTo(center + 24, center); ctx.lineTo(center + 9, center); ctx.lineTo(center + 5, center + 4);
-    ctx.arc(center, center, 2, 0, 2 * Math.PI);
-    ctx.stroke();
+    if (snapshot.burn?.remaining > 1e-8) drawMarker(ctx, snapshot.maneuver.remaining, 1, [right, top, forward], CENTER, RADIUS, true);
+    drawReticle(ctx, CENTER);
+
+    const gloss = ctx.createRadialGradient(CENTER - 26, CENTER - 28, 12, CENTER, CENTER, RADIUS);
+    gloss.addColorStop(0, 'rgba(255,255,255,0.10)');
+    gloss.addColorStop(0.55, 'rgba(255,255,255,0)');
+    gloss.addColorStop(0.88, 'rgba(0,0,0,0.18)');
+    gloss.addColorStop(1, 'rgba(0,0,0,0.52)');
+    ctx.fillStyle = gloss;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    ctx.restore();
   };
 }
