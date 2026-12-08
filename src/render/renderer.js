@@ -105,6 +105,7 @@ export function createRenderer(container, placeNode) {
       paused: Boolean(options.paused),
     });
     const light = computeSceneLighting(snapshot, cameraPosition, sun.position, map.moon?.position);
+    const mapActive = Boolean(map?.mapView || map?.mode === 'map');
     container.style.setProperty('--daylight', light.effectiveDaylight.toFixed(3));
     sun.intensity = light.sunIntensity;
     sun.color.setRGB(1.0, 0.953 - 0.28 * light.sunWarmth, 0.871 - 0.52 * light.sunWarmth);
@@ -116,8 +117,13 @@ export function createRenderer(container, placeNode) {
       landed: snapshot.landed,
       thrust: (snapshot.liquidThrust ?? 0) + (snapshot.solidThrust ?? 0),
       altitude: snapshot.telemetry?.altitude ?? light.posAlt,
+      vehicleHeight: height,
+      mapActive,
     });
-    moon(cameraPosition, snapshot.position, map.moon);
+    moon(cameraPosition, snapshot.position, map.moon, {
+      vehicleHeight: height,
+      mapActive,
+    });
     lunarMap(map, snapshot.position);
     stars(snapshot.position, light.effectiveStarDarkness, cameraPosition, pixelRatio);
     sunSky(cameraPosition, snapshot.position, light.effectiveDaylight, map.moon?.position, sun.position);
@@ -144,5 +150,3 @@ export function createRenderer(container, placeNode) {
     cycleCameraMode: cycleMode,
   };
 }
-
-

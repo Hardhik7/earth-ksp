@@ -1,4 +1,5 @@
 import { SCATTERING_GLSL } from './scattering.glsl.js';
+import { EARTH_CLOSE_DETAIL_GLSL, SURFACE_DETAIL_COMMON_GLSL } from './surfaceDetail.glsl.js';
 
 export const EARTH_VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -7,12 +8,14 @@ export const EARTH_VERTEX_SHADER = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vToFragment;
+varying vec3 vWorldPos;
 
 void main() {
   vUv = uv;
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
 
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vWorldPos = worldPosition.xyz;
   vToFragment = worldPosition.xyz - cameraPosition;
 
   vec4 mvPosition = viewMatrix * worldPosition;
@@ -39,12 +42,22 @@ uniform float uCAtmo;
 uniform float uCameraAltitude;
 uniform vec2 uEarthRot;
 uniform float uTime;
+uniform float uWaveTime;
+uniform vec3 uDetailCoarse;
+uniform vec3 uDetailMid;
+uniform vec3 uDetailFine;
+uniform vec3 uShadowCenter;
+uniform vec3 uShadowAxis;
+uniform vec4 uShadowParams;
 
 varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vToFragment;
+varying vec3 vWorldPos;
 
 ${SCATTERING_GLSL}
+${SURFACE_DETAIL_COMMON_GLSL}
+${EARTH_CLOSE_DETAIL_GLSL}
 
 const mat3 OCTAVE_ROT = mat3(
    0.80,  0.60,  0.00,
@@ -114,40 +127,67 @@ void main() {
   vec3 oceanAlbedo = deepOceanFloor + albedo * vec3(0.95, 1.35, 1.85);
   albedo = mix(albedo, oceanAlbedo, oceanMask * 0.85);
 
-  // Crisp close-range procedural micro-detail with rotated octaves (grid-free on land & ocean)
-  float nearDetail = 1.0 - smoothstep(1800.0, 75000.0, distMeters);
-  if (nearDetail > 0.01) {
-    float ultraClose = 1.0 - smoothstep(450.0, 9500.0, distMeters);
-    vec3 rotN1 = OCTAVE_ROT * localN;
-    vec3 rotN2 = OCTAVE_ROT * rotN1;
-    float grain = noise3(localN * 18000.0) * 0.55 + noise3(rotN1 * 72000.0) * 0.45;
-    float micro = noise3(rotN2 * 190000.0);
-    float detailSignal = mix(grain, grain * 0.55 + micro * 0.45, ultraClose);
-    albedo *= mix(1.0, 0.80 + 0.40 * detailSignal, nearDetail * (0.15 + 0.85 * landMask));
+  // Float64-safe multi-scale close-range detail (animated ocean waves + biome-tinted land relief)
+  vec3 Nsurf = N;
+  float foamAmount = 0.0;
+  float closeDist = min(meshDistMeters, distMeters);
+  if (closeDist < 58000.0) {
+    vec3 dRot = toDetailSpace(vWorldPos, uEarthRot);
+    vec3 oceanGradRot = vec3(0.0);
+    vec3 landGradRot = vec3(0.0);
+    vec3 landAlbedo = albedo;
+
+    if (oceanMask > 0.02 && closeDist < 36000.0) {
+      evalEarthOceanDetail(uDetailMid, uDetailFine, dRot, closeDist, uWaveTime, oceanGradRot, foamAmount);
+    }
+    if (landMask > 0.02) {
+      evalEarthLandDetail(uDetailCoarse, uDetailMid, uDetailFine, dRot, closeDist, albedo, iceMask, landGradRot, landAlbedo);
+    }
+
+    albedo = mix(landAlbedo, albedo, oceanMask);
+    vec3 combinedGradRot = oceanGradRot * oceanMask + landGradRot * landMask;
+    vec3 gWorld = gradToWorld(combinedGradRot, uEarthRot);
+    vec3 gTan = gWorld - N * dot(gWorld, N);
+    float gLen = length(gTan);
+    if (gLen > 1.35) gTan *= 1.35 / gLen;
+    Nsurf = normalize(N - gTan);
   }
 
   // Sun irradiance with warm atmospheric sunset attenuation across the terminator
   float ndotl = dot(N, sunDir);
   float dayWrap = smoothstep(-0.12, 0.22, ndotl);
-  float diffuse = max(0.0, ndotl);
+  float macroLit = smoothstep(-0.08, 0.14, ndotl);
+  float diffuse = max(0.0, dot(Nsurf, sunDir)) * mix(1.0, macroLit, 0.65);
   float sunVis = 1.0;
   vec3 sunOd = sunOpticalDepth(N * 1.00008, 0.00008, sunDir, 0.0, sunVis);
   vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.85 * sunOd.y + BETA_OZONE * sunOd.z));
   vec3 terminatorTint = mix(vec3(1.18, 0.42, 0.14), vec3(1.0, 0.97, 0.92), smoothstep(-0.04, 0.30, ndotl));
   vec3 sunLight = mix(terminatorTint * 0.25, sunTrans * 1.48 + vec3(0.06, 0.05, 0.04), smoothstep(-0.08, 0.24, ndotl));
 
-  // Ocean specular sunlight reflection (crisp sun glint + broader Fresnel sheen)
+  // Ocean specular sunlight reflection + close-range wave Fresnel sky reflection & foam
   vec3 H = normalize(sunDir + V);
-  float ndoth = max(0.0, dot(N, H));
+  float ndoth = max(0.0, dot(Nsurf, H));
   float ndotv = max(0.0, dot(N, V));
-  float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.5);
-  float glintTight = pow(ndoth, 110.0) * 1.65;
-  float glintBroad = pow(ndoth, 20.0) * 0.28;
+  float surfNdotV = max(0.0, dot(Nsurf, V));
+  float fresnel = 0.04 + 0.96 * pow(1.0 - surfNdotV, 4.5);
+  float waveSparkle = 1.0 - smoothstep(2000.0, 30000.0, closeDist);
+  float glintTight = pow(ndoth, mix(110.0, 210.0, waveSparkle)) * mix(1.65, 2.85, waveSparkle);
+  float glintBroad = pow(ndoth, 22.0) * 0.28;
   vec3 specColor = (glintTight + glintBroad) * oceanMask * (0.35 + 0.65 * fresnel) * dayWrap * sunTrans * 1.55;
+
+  // Blend subtle wave crest foam & sky reflection sheen on close ocean
+  vec3 foamCol = vec3(0.52, 0.62, 0.68);
+  albedo = mix(albedo, foamCol, foamAmount * oceanMask * (1.0 - 0.55 * fresnel));
+  vec3 oceanSkyRefl = vec3(0.05, 0.13, 0.24) * fresnel * oceanMask * dayWrap * waveSparkle * 0.95;
+
+  // Dynamic lander ground contact shadow below ~350 m
+  float landerShadow = computeLanderShadow(vWorldPos, uShadowCenter, uShadowAxis, uShadowParams);
+  float ambShadow = mix(1.0, landerShadow, 0.42);
 
   // Subtle ambient earthshine on the night side and sky fill on the day side
   vec3 ambient = mix(vec3(0.006, 0.010, 0.018), vec3(0.036, 0.062, 0.104), smoothstep(-0.22, 0.35, ndotl));
-  vec3 surface = albedo * (ambient + diffuse * sunLight * 1.38) + specColor;
+  vec3 surface = albedo * (ambient * ambShadow + diffuse * sunLight * 1.38 * landerShadow)
+               + (specColor + oceanSkyRefl) * landerShadow;
 
   // Real NASA Black Marble night lights (with procedural fallback while texture loads)
   float nightMask = smoothstep(0.04, -0.20, ndotl);

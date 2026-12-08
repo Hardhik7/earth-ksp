@@ -1,10 +1,12 @@
 import { Color, ShaderMaterial, Vector2, Vector3 } from 'three';
+import { EARTH_RADIUS } from '../physics/constants.js';
 import { earthAngle } from '../physics/earthFrame.js';
 import { createAtmosphere } from './atmosphere.js';
 import { computeCameraMetrics, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
 import { createClouds } from './clouds.js';
 import { createLaunchpad } from './launchpad.js';
 import { EARTH_FRAGMENT_SHADER, EARTH_VERTEX_SHADER } from './shaders/earth.glsl.js';
+import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from './surfaceDetail.js';
 import { createSurfacePatches } from './surfacePatches.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { terrainTexture } from './terrainTexture.js';
@@ -36,6 +38,8 @@ export function createEarth(scene, sunDirection) {
       uCameraAltitude: { value: 0 },
       uEarthRot: { value: new Vector2(1, 0) },
       uTime: { value: 0 },
+      uWaveTime: { value: 0 },
+      ...createDetailUniforms(),
     },
     vertexShader: EARTH_VERTEX_SHADER,
     fragmentShader: EARTH_FRAGMENT_SHADER,
@@ -89,6 +93,10 @@ export function createEarth(scene, sunDirection) {
     material.uniforms.uCameraAltitude.value = metrics.altitude;
     material.uniforms.uEarthRot.value.set(Math.cos(angle), Math.sin(angle));
     material.uniforms.uTime.value = time;
+    material.uniforms.uWaveTime.value = ((time % 4096) + 4096) % 4096;
+
+    updateDetailUniforms(material.uniforms, origin, null, angle);
+    updateShadowUniforms(material.uniforms, origin, null, EARTH_RADIUS, sun, flight?.vehicleHeight);
 
     surface(cameraPosition, origin, angle);
     clouds(metrics, origin, angle, time, sun);

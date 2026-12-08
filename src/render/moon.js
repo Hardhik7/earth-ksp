@@ -1,7 +1,9 @@
-import { ShaderMaterial } from 'three';
+import { ShaderMaterial, Vector2 } from 'three';
 import { MOON_RADIUS } from '../physics/constants.js';
-import { sub } from '../physics/vectors.js';
+import { length, sub } from '../physics/vectors.js';
+import { createLunarScatter } from './lunarScatter.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
+import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from './surfaceDetail.js';
 import { createSurfacePatches } from './surfacePatches.js';
 import { moonVertex, moonFragment } from './shaders/moon.glsl.js';
 
@@ -16,6 +18,9 @@ export function createMoon(scene, sun) {
       uMoonBump: { value: fallbackBump },
       uHasMoonAlbedo: { value: 0 },
       uHasMoonBump: { value: 0 },
+      uMoonRot: { value: new Vector2(1, 0) },
+      uCameraAltitude: { value: 0 },
+      ...createDetailUniforms(),
     },
     vertexShader: moonVertex,
     fragmentShader: moonFragment,
@@ -43,15 +48,29 @@ export function createMoon(scene, sun) {
   });
 
   const surface = createSurfacePatches(scene, material, MOON_RADIUS);
-  const draw = (camera, origin, moon) => {
-    surface(sub(camera, moon.position), sub(origin, moon.position), moon.angle);
+  const scatter = createLunarScatter(scene, sun);
+
+  const draw = (camera, origin, moon, flight = null) => {
+    const camRel = sub(camera, moon.position);
+    const originRel = sub(origin, moon.position);
+    const camAlt = Math.max(0, length(camRel) - MOON_RADIUS);
+
+    material.uniforms.uMoonRot.value.set(Math.cos(moon.angle), Math.sin(moon.angle));
+    material.uniforms.uCameraAltitude.value = camAlt;
+    updateDetailUniforms(material.uniforms, origin, moon.position, moon.angle);
+    updateShadowUniforms(material.uniforms, origin, moon.position, MOON_RADIUS, sun, flight?.vehicleHeight);
+
+    surface(camRel, originRel, moon.angle);
+    scatter(camera, origin, moon, camAlt, Boolean(flight?.mapActive));
   };
+
   draw.dispose = () => {
     albedoLoader.cancel();
     bumpLoader.cancel();
     material.uniforms.uMoonAlbedo.value?.dispose();
     material.uniforms.uMoonBump.value?.dispose();
     material.dispose();
+    scatter.dispose();
   };
   return draw;
 }
