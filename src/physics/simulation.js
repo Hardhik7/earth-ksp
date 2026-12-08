@@ -71,13 +71,19 @@ export function simulateFlight(initialState) {
     applyCommands(commands);
     state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * dt);
     state.angularVelocity = steeringRate(state, commands, dt);
+    if (state.cheats?.freezePhysics) {
+      state.attitude = rotateLocal(state.attitude, state.angularVelocity, dt);
+      return;
+    }
     dt = advanceFlight(state, dt);
     for (const debris of state.debris) advanceDebris(debris, dt, state.time, state.vehicle);
     state.time += dt;
   }
 
   function warpLimit(input = {}) {
-    if (state.mission.result) return RAILS_WARP_THRESHOLD;
+    if (state.mission.result || state.cheats?.freezePhysics || (state.cheats?.gravityMultiplier ?? 1) !== 1) {
+      return RAILS_WARP_THRESHOLD;
+    }
     const i = state.activeStage;
     const stage = state.vehicle[i];
     const throttle = input.throttleAxis > 0 ? 1 : state.throttle;
@@ -148,10 +154,11 @@ export function simulateFlight(initialState) {
     const totalThrust = state.crashed ? 0 : liquidThrust + solidThrust;
     const totalMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids, state.ablator) + fuel + solidFuel;
     const capacity = stage.tank.capacity + (stage.booster?.capacity ?? 0);
+    const gravMult = state.cheats?.gravityMultiplier ?? 1;
     let gForce = 0;
     if (state.landed && !state.crashed) {
       const radial = unit(state.position);
-      const support = length(gravity(state.position, state.dominantBody)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
+      const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
       gForce = dot(radial, axis) * support / SURFACE_GRAVITY;
     } else if (!state.crashed && totalMass > 0) {
       const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
@@ -183,7 +190,7 @@ export function simulateFlight(initialState) {
         velocityMode: velocityModeOf(state),
         referenceVelocity: referenceVelocity(state),
         fuelRatio: capacity ? (fuel + solidFuel) / capacity : 0,
-        peakTwr: maxThrust / (totalMass * length(gravity(state.position, state.dominantBody))),
+        peakTwr: gravMult > 0 ? maxThrust / (totalMass * length(gravity(state.position, state.dominantBody, gravMult))) : 0,
         pitch: elevation(state.position, axis),
         dynamicPressure: dynamicPressure(state),
         gForce,
@@ -191,7 +198,14 @@ export function simulateFlight(initialState) {
     };
   }
 
-  return { applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp,
+  function mutateState(fn) {
+    rails = null;
+    reachedRailsBoundary = false;
+    burnWarpStop = null;
+    fn(state);
+  }
+
+  return { applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
     get warpInterrupted() { return warpInterrupted; },
     get burnWarpArmed() { return burnWarpStop !== null; },
     cancelBurnWarp() { burnWarpStop = null; },

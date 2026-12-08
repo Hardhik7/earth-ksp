@@ -1,14 +1,26 @@
-﻿const capturedKeys = new Set([
+const capturedKeys = new Set([
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
-  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2',
+  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2', 'F8',
+]);
+const freeCamHijacked = new Set([
+  'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space',
+  'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
 ]);
 
 export function createControls(actions) {
   const pressed = new Set();
   let commands = {};
   window.addEventListener('keydown', event => {
-    if (actions.inBuilder() || event.altKey || event.metaKey) return;
+    if (actions.inBuilder()) return;
+    const tag = event.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.altKey && event.code === 'F12') {
+      event.preventDefault();
+      if (!event.repeat) actions.toggleGodMode?.();
+      return;
+    }
+    if (event.altKey || event.metaKey) return;
     if (event.code === 'Escape') {
       if (actions.isHudHidden?.()) {
         event.preventDefault();
@@ -17,6 +29,12 @@ export function createControls(actions) {
       return;
     }
     if (!capturedKeys.has(event.code)) return;
+    if (event.code === 'F8') {
+      event.preventDefault();
+      if (!event.repeat) actions.toggleFreeCam?.();
+      return;
+    }
+    if (actions.isFreeCam?.() && freeCamHijacked.has(event.code)) return;
     if (event.code === 'Tab' && (!actions.inMap() || event.shiftKey)) return;
     if (event.code === 'KeyV' && actions.inMap()) return;
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
@@ -29,7 +47,7 @@ export function createControls(actions) {
     if (event.code === 'Space') commands.stage = true;
     if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
     if (event.code === 'Tab') actions.cycleFocus();
-    if (event.code === 'KeyG') commands.toggleLegs = true;
+    if (event.code === 'KeyG') actions.toggleGodMode?.();
     if (event.code === 'KeyP') commands.armChutes = true;
     if (event.code === 'KeyM') actions.toggleMap();
     if (event.code === 'KeyV') actions.cycleCameraMode?.();

@@ -1,4 +1,4 @@
-﻿import { compileStack, presets } from './rocket/builder.js';
+import { compileStack, presets } from './rocket/builder.js';
 import { createRecoveryHud } from './ui/recoveryHud.js';
 import './ui/recovery.css';
 import { stackHeight } from './rocket/vehicle.js';
@@ -14,6 +14,10 @@ import { createManeuverEditor } from './ui/maneuverEditor.js';
 import { createNavball } from './ui/navball.js';
 import { createOrbitMap } from './ui/orbitMap.js';
 import { createEngineAudio } from './audio/engineAudio.js';
+import {
+  advanceSimTime, applyTeleport, buildCameraTeleport, buildCustomTeleport, buildPresetState, DEFAULT_CHEATS,
+} from './dev/godMode.js';
+import { createGodModeUi } from './dev/godModeUi.js';
 import './ui/styles.css';
 import './ui/lunar.css';
 import './ui/instruments.css';
@@ -40,6 +44,7 @@ function start() {
   let backlog = 0;
   let warp = 1;
   let achieved = 1;
+  const cheats = { ...DEFAULT_CHEATS };
   const audio = createEngineAudio();
 
   function setHudHidden(next) {
@@ -56,6 +61,7 @@ function start() {
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)]) : vehicle;
     simulation = createSimulation(orbitStart, stack);
+    simulation.mutateState(state => { state.cheats = { ...cheats }; });
     focusIndex = 0;
     mapView = false;
     warp = achieved = 1;
@@ -73,6 +79,12 @@ function start() {
     isHudHidden: () => hudHidden,
     toggleHud: () => setHudHidden(!hudHidden),
     setHudHidden,
+    toggleGodMode: () => godUi.toggle(),
+    toggleFreeCam: () => {
+      controls.reset();
+      renderer?.toggleFreeCam?.();
+    },
+    isFreeCam: () => Boolean(renderer?.isFreeCamActive?.()),
     cycleFocus: () => { focusIndex = (focusIndex + 1) % focuses.length; },
     cycleCameraMode: () => {
       const mode = renderer?.cycleCameraMode?.();
@@ -97,6 +109,39 @@ function start() {
   const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
   const navball = createNavball(document.getElementById('attitude-ball'));
   const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
+  function doTeleport(patch, resetCam = true) {
+    if (!simulation) return;
+    simulation.mutateState(state => applyTeleport(state, patch));
+    warp = achieved = 1;
+    backlog = 0;
+    previous = null;
+    mapView = false;
+    controls.reset();
+    if (resetCam && renderer) {
+      const height = stackHeight(simulation.snapshot().vehicle);
+      renderer.resetCamera(patch.dominantBody === 'moon' ? 'lunar-orbit' : !patch.landed, height);
+    }
+  }
+  const godUi = createGodModeUi(flight, {
+    onPreset: id => doTeleport(buildPresetState(id, simulation.snapshot().time)),
+    onCustomTeleport: opts => doTeleport(buildCustomTeleport(opts, simulation.snapshot().time)),
+    onCheatChange: (key, value) => {
+      cheats[key] = value;
+      simulation?.mutateState(state => {
+        state.cheats = { ...cheats };
+        if (key === 'infiniteFuel' && value) {
+          const i = state.activeStage;
+          if (state.vehicle[i]?.tank?.capacity > 0 && state.fuel[i] <= 0) state.fuel[i] = state.vehicle[i].tank.capacity;
+        }
+      });
+    },
+    onAdvanceTime: dt => simulation?.mutateState(state => advanceSimTime(state, dt)),
+    onToggleFreeCam: () => actions.toggleFreeCam(),
+    onTeleportToCamera: () => {
+      if (!renderer?.isFreeCamActive?.()) return;
+      doTeleport(buildCameraTeleport(renderer.getFreeCamPosition(), simulation.snapshot().time), false);
+    },
+  });
   function command(input) {
     const armed = simulation.burnWarpArmed;
     simulation.applyCommands(input);
@@ -114,7 +159,7 @@ function start() {
     setHudHidden(false);
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
-    });
+    }, actions.inBuilder);
     setStart(nextOrbit);
     flight.focus({ preventScroll: true });
   }
@@ -183,6 +228,7 @@ function start() {
     recoveryHud(snapshot);
     navball(snapshot);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
+    godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');
   }
   requestAnimationFrame(frame);
 }

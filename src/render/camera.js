@@ -1,4 +1,4 @@
-﻿import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
 import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
@@ -64,7 +64,7 @@ export function buildOrbitBasis(upAxis, rightOut = new Vector3(), forwardOut = n
   return { right: rightOut, up: upOut, forward: forwardOut };
 }
 
-export function createCamera(canvas) {
+export function createCamera(canvas, isBlocked = () => false) {
   const camera = new PerspectiveCamera(47, 1, 0.15, 150_000_000);
   const radial = new Vector3(), basisRight = new Vector3(), basisForward = new Vector3();
   const basisUp = new Vector3(), target = new Vector3(), absolute = new Vector3();
@@ -107,13 +107,13 @@ export function createCamera(canvas) {
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (event.isPrimary === false || (event.button ?? 0) !== 0) return;
+    if (isBlocked() || event.isPrimary === false || (event.button ?? 0) !== 0) return;
     canvas.setPointerCapture?.(event.pointerId);
     drag = { x: event.clientX, y: event.clientY };
     canvas.classList?.add('dragging');
   });
   canvas.addEventListener('pointermove', event => {
-    if (!drag || event.isPrimary === false) return;
+    if (isBlocked() || !drag || event.isPrimary === false) return;
     const dx = (event.clientX - drag.x) * 0.006;
     const dy = (event.clientY - drag.y) * 0.006;
     if (mapActive) {
@@ -133,6 +133,7 @@ export function createCamera(canvas) {
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('lostpointercapture', endDrag);
   canvas.addEventListener('wheel', event => {
+    if (isBlocked()) return;
     event.preventDefault?.();
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 500 : 1);
     const ratio = Math.exp(pixels * 0.004);

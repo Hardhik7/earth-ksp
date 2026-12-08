@@ -138,7 +138,7 @@ export function createRocketView(scene) {
   let detached = [];
   const attitude = (view, q) => view.quaternion.set(q.x, q.y, q.z, q.w);
 
-  const update = (state, sunDirection, cameraPosition) => {
+  const update = (state, sunDirection, cameraPosition, origin = state.position) => {
     if (vehicle !== state.vehicle) {
       if (rocket) disposeRocket(rocket.group);
       detached.forEach(disposeRocket);
@@ -150,19 +150,20 @@ export function createRocketView(scene) {
       detached = vehicle.slice(0, -1).map((stage, i) => stageView(stage, vehicle[i + 1]));
       scene.add(rocket.group, ...detached, smoke.mesh, plume.group, plasma.group, canopy.group);
     }
-    rocket.group.position.set(0, 0, 0);
+    placeRelative(rocket.group, state.position, origin);
     attitude(rocket.group, state.attitude);
     rocket.stack(state.activeStage, state.legsDeployed);
     canopy.update(state);
     plume.update(state, vehicle[state.activeStage]);
     smoke.update(state, sunDirection, cameraPosition);
     plasma.update(state);
+    for (const fx of [canopy.group, plume.group, plasma.group, smoke.mesh]) placeRelative(fx, state.position, origin);
     detached.forEach(view => { view.visible = false; });
     for (const piece of state.debris) {
       const view = detached[piece.stage];
       view.visible = true;
       attitude(view, piece.attitude);
-      placeRelative(view, piece.position, state.position);
+      placeRelative(view, piece.position, origin);
     }
   };
 

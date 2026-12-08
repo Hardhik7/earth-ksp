@@ -4,6 +4,7 @@ import { ATMOSPHERE_TOP, EARTH_RADIUS } from '../physics/constants.js';
 import { dot, unit } from '../physics/vectors.js';
 import { computeSkyTransition, smoothstep } from './atmosphereMath.js';
 import { createCamera } from './camera.js';
+import { createFreeCamera } from './freeCamera.js';
 import { createMoon } from './moon.js';
 import { createLunarMap } from './lunarMap.js';
 import { createEarth } from './earth.js';
@@ -45,7 +46,7 @@ export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moo
   };
 }
 
-export function createRenderer(container, placeNode) {
+export function createRenderer(container, placeNode, isBlocked = () => false) {
   const renderer = new WebGLRenderer({
     antialias: true,
     logarithmicDepthBuffer: true,
@@ -62,7 +63,8 @@ export function createRenderer(container, placeNode) {
   else sun.position.set(1, 0.68, 0.32).normalize();
   const ambient = new AmbientLight(0xb8d7ff, 1.0);
   scene.add(ambient, sun);
-  const { camera, update, reset, cycleMode } = createCamera(canvas);
+  const freeCam = createFreeCamera(canvas, isBlocked);
+  const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive());
   const earth = createEarth(scene, sun.position);
   const moon = createMoon(scene, sun.position);
   const lunarMap = createLunarMap(scene);
@@ -71,8 +73,11 @@ export function createRenderer(container, placeNode) {
   const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
   const projection = new Vector3();
+  const lookDir = new Vector3(0, 0, -1);
   let pixelRatio = 1;
   let origin;
+  let lastCameraWorld = { x: 0, y: 0, z: 0 };
+  let lastMoonPos = null;
   onMapClick(canvas, (x, y) => {
     const rect = canvas.getBoundingClientRect();
     const epoch = trajectory.pick(point => {
@@ -99,18 +104,27 @@ export function createRenderer(container, placeNode) {
 
   function draw(snapshot, map, delta, options = {}) {
     const height = stackHeight(snapshot.vehicle.slice(snapshot.activeStage));
-    const cameraPosition = update(snapshot.position, height * 0.30, map, delta, {
-      snapshot,
-      warp: options.warp ?? 1,
-      paused: Boolean(options.paused),
-    });
+    lastMoonPos = map.moon?.position ?? null;
+    let cameraPosition;
+    if (freeCam.isActive()) {
+      origin = freeCam.update(delta, camera, lastMoonPos);
+      cameraPosition = origin;
+    } else {
+      origin = snapshot.position;
+      cameraPosition = update(snapshot.position, height * 0.30, map, delta, {
+        snapshot,
+        warp: options.warp ?? 1,
+        paused: Boolean(options.paused),
+      });
+      lastCameraWorld = cameraPosition;
+    }
     const light = computeSceneLighting(snapshot, cameraPosition, sun.position, map.moon?.position);
     const mapActive = Boolean(map?.mapView || map?.mode === 'map');
     container.style.setProperty('--daylight', light.effectiveDaylight.toFixed(3));
     sun.intensity = light.sunIntensity;
     sun.color.setRGB(1.0, 0.953 - 0.28 * light.sunWarmth, 0.871 - 0.52 * light.sunWarmth);
     ambient.intensity = light.ambientIntensity;
-    earth(cameraPosition, snapshot.position, snapshot.time, sun.position, {
+    earth(cameraPosition, origin, snapshot.time, sun.position, {
       attitude: snapshot.attitude,
       dominantBody: snapshot.dominantBody,
       vehicle: snapshot.vehicle,
@@ -120,17 +134,16 @@ export function createRenderer(container, placeNode) {
       vehicleHeight: height,
       mapActive,
     });
-    moon(cameraPosition, snapshot.position, map.moon, {
+    moon(cameraPosition, origin, map.moon, {
       vehicleHeight: height,
       mapActive,
     });
-    lunarMap(map, snapshot.position);
-    stars(snapshot.position, light.effectiveStarDarkness, cameraPosition, pixelRatio);
-    sunSky(cameraPosition, snapshot.position, light.effectiveDaylight, map.moon?.position, sun.position);
-    rocket(snapshot, sun.position, camera.position);
-    origin = snapshot.position;
+    lunarMap(map, origin);
+    stars(origin, light.effectiveStarDarkness, cameraPosition, pixelRatio);
+    sunSky(cameraPosition, origin, light.effectiveDaylight, map.moon?.position, sun.position);
+    rocket(snapshot, sun.position, camera.position, origin);
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
-    trajectory.draw(map, snapshot, markerScale);
+    trajectory.draw(map, snapshot, markerScale, origin);
     renderer.render(scene, camera);
   }
 
@@ -140,13 +153,29 @@ export function createRenderer(container, placeNode) {
     return { x: (projection.x + 1) * 50, y: (1 - projection.y) * 50 };
   }
 
+  function toggleFreeCam() {
+    if (freeCam.isActive()) {
+      freeCam.exit();
+    } else {
+      camera.getWorldDirection(lookDir);
+      freeCam.enter(lastCameraWorld, lookDir, lastMoonPos);
+    }
+    return freeCam.isActive();
+  }
+
   return {
     draw,
     project,
     resetCamera: (orbit, height) => {
+      freeCam.exit();
       reset(orbit, height);
       if (!orbit) earth.pad?.reset();
     },
     cycleCameraMode: cycleMode,
+    toggleFreeCam,
+    exitFreeCam: () => freeCam.exit(),
+    isFreeCamActive: () => freeCam.isActive(),
+    getFreeCamPosition: () => freeCam.getPosition(),
+    getFreeCamSpeedLabel: () => freeCam.getSpeedLabel(),
   };
 }

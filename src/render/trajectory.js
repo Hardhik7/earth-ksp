@@ -79,9 +79,8 @@ export function createTrajectory(scene) {
   const marker = createNodeMarker(scene);
   let arc, points, epoch, closed;
 
-  function draw(map, snapshot, markerScale) {
+  function draw(map, snapshot, markerScale, origin = snapshot.position) {
     const { orbit, node, openRadius } = map;
-    const origin = snapshot.position;
     closed = orbit?.bound;
     arc = orbit && mapArc(map.relative, orbit, openRadius, map.center,
       (map.encounter?.epoch ?? Infinity) - snapshot.time);

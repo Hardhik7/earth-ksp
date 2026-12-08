@@ -26,6 +26,9 @@ export function advanceFlight(state, dt) {
   const i = state.activeStage;
   const stage = state.vehicle[i];
   const baseMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids, state.ablator);
+  const cheats = state.cheats ?? {};
+  const infiniteFuel = Boolean(cheats.infiniteFuel);
+  const gravMult = cheats.gravityMultiplier ?? 1;
   if (state.throttle > 0 && state.solids[i] > 0) state.solidLit = true;
   const axis = rotate(thrustAxis, state.attitude);
   function split(duration, segment, epoch) {
@@ -36,12 +39,12 @@ export function advanceFlight(state, dt) {
     const sample = time => integrate(start, time, (point, offset) => {
       const mass = baseMass + Math.max(0, point.fuel);
       const drag = dragAcceleration({ ...point, dominantBody: state.dominantBody }, stage.dragArea ?? stage.diameter, mass, chuteArea(offset));
-      const acceleration = add(gravity(point.position, state.dominantBody), drag);
+      const acceleration = add(gravity(point.position, state.dominantBody, gravMult), drag);
       const attitude = rotateLocal(state.attitude, state.angularVelocity, offset);
       return {
         position: point.velocity,
         velocity: add(acceleration, scale(rotate(thrustAxis, attitude), segment.thrust / mass)),
-        fuel: -segment.flow,
+        fuel: infiniteFuel ? 0 : -segment.flow,
       };
     });
     let end = sample(duration);
@@ -58,8 +61,10 @@ export function advanceFlight(state, dt) {
       const midpoint = rotateLocal(state.attitude, state.angularVelocity, flown / 2);
       state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), baseMass + start.fuel, flown);
     }
-    state.fuel[i] = remaining.fuel;
-    state.solids[i] = remaining.solidFuel;
+    if (!infiniteFuel) {
+      state.fuel[i] = remaining.fuel;
+      state.solids[i] = remaining.solidFuel;
+    }
     state.position = final.position;
     state.velocity = final.velocity;
     state.attitude = rotateLocal(state.attitude, state.angularVelocity, flown);
@@ -88,7 +93,7 @@ export function advanceFlight(state, dt) {
     const { duration, thrust } = segment;
     if (state.landed) {
       const radial = unit(state.position);
-      const support = length(gravity(state.position, state.dominantBody)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
+      const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
       const supportedMass = baseMass + state.fuel[i] + state.solids[i];
       if (thrust * dot(axis, radial) > supportedMass * support) {
         state.landed = false;
@@ -97,8 +102,10 @@ export function advanceFlight(state, dt) {
     }
     if (state.landed) {
       const remaining = segment.remaining(duration);
-      state.fuel[i] = remaining.fuel;
-      state.solids[i] = remaining.solidFuel;
+      if (!infiniteFuel) {
+        state.fuel[i] = remaining.fuel;
+        state.solids[i] = remaining.solidFuel;
+      }
       followGround(state, duration);
     } else {
       elapsed += split(duration, segment, state.time + elapsed);

@@ -71,7 +71,7 @@ export function updateThermal(state, dt) {
   const thermalMass = dryMass(state.vehicle[i], 0) + 0.5 * (state.fuel[i] + state.solids[i]);
   const capacity = Math.max(35_000, 420 * thermalMass / area);
   state.skinTemperature[i] = Math.max(ambient, temp + (energy - absorbed - radiation * dt) / capacity);
-  if (state.skinTemperature[i] > 1150) finishMission(state, 'Reentry Burnup');
+  if (!state.cheats?.unbreakable && state.skinTemperature[i] > 1150) finishMission(state, 'Reentry Burnup');
 }
 
 export function recordFlight(state, properAcceleration = 0) {
@@ -95,10 +95,11 @@ function finishMission(state, result) {
 
 export function resolveContact(state, time) {
   const speed = length(surfaceVelocity(state));
+  const unbreakable = Boolean(state.cheats?.unbreakable);
   if (state.dominantBody === 'moon') {
     state.mission.impactSpeed = speed;
     const tolerance = state.vehicle[state.activeStage].legs && state.legsDeployed ? 8 : 2;
-    if (speed > tolerance) finishMission(state, 'Crash');
+    if (speed > tolerance && !unbreakable) finishMission(state, 'Crash');
     else {
       state.landed = state.lunarTouchdown = true;
       state.throttle = 0;
@@ -109,5 +110,11 @@ export function resolveContact(state, time) {
   const land = groundRadius(state.position, time) > EARTH_RADIUS ||
     landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);
   state.mission.impactSpeed = speed;
+  if (unbreakable) {
+    state.landed = true;
+    state.crashed = false;
+    state.throttle = 0;
+    return;
+  }
   finishMission(state, speed > 12 ? 'Crash' : land ? 'Safe Touchdown' : 'Safe Splashdown');
 }

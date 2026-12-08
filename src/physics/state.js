@@ -1,4 +1,4 @@
-﻿import { bodyRadius, bodyGM } from './bodies.js';
+import { bodyRadius, bodyGM } from './bodies.js';
 import { EARTH_RADIUS } from './constants.js';
 import { stages } from '../rocket/parts.js';
 import { earthAngle, groundVelocity, rotateEarth } from './earthFrame.js';
@@ -49,6 +49,7 @@ export function createState(orbit = false, vehicle = stages) {
     crashed: false,
     time: 0,
     debris: [],
+    cheats: { infiniteFuel: false, unbreakable: false, freezePhysics: false, gravityMultiplier: 1 },
   };
 }
 
