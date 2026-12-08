@@ -1,0 +1,1393 @@
+﻿=== FILE: AGENTS.md ===
+# AGENTS.md
+
+## Scope and coding rules
+
+Build a browser-based, Kerbal Space Program-inspired rocket simulator using Vite, Three.js, and vanilla JavaScript.
+
+- Use ES modules. No TypeScript, UI frameworks, or external physics engines.
+- Keep every handwritten source file under 300 lines. Split modules by responsibility.
+- Physics must run independently of rendering, DOM, and Three.js.
+- Use SI units throughout: metres, seconds, kilograms, newtons, pascals, radians.
+- Runtime must work offline after local dependency installation and build. Bundle all dependencies locally.
+- During development, agents may install npm packages and download public-domain assets into public/assets/. Keep all runtime asset dependencies local in public/assets/ or node_modules/. Never hotlink external URLs at runtime. Cap planet textures at 4096 pixels on the longest side.
+- Do not replace physical behaviour with scripted altitude, velocity, orbital paths, or fuel consumption.
+
+## Exact constants
+
+Centralize these values in src/physics/constants.js:
+
+export const EARTH_RADIUS = 6_371_000;           // m
+export const EARTH_GM = 3.986004418e14;          // m^3/s^2
+export const SURFACE_GRAVITY = 9.80665;         // m/s^2; reference g0
+export const KARMAN_ALTITUDE = 100_000;         // m
+export const ATMOSPHERE_TOP = 140_000;          // m
+export const SEA_LEVEL_DENSITY = 1.225;         // kg/m^3
+export const ATMOSPHERE_SCALE_HEIGHT = 8_500;   // m; simplified model
+export const PHYSICS_STEP = 1 / 60;            // simulated seconds
+export const RAILS_WARP_THRESHOLD = 4;
+
+SURFACE_GRAVITY is the conventional surface reference used for Isp conversion. Gravitational acceleration must use EARTH_GM; the supplied radius and GM do not yield exactly 9.80665 m/sÂ². Do not alter either constant to hide this difference.
+
+Use an Earth-centred inertial frame and a spherical, nonrotating Earth for the initial implementation.
+
+## Precision and rendering
+
+- Store all authoritative positions and velocities as 64-bit JavaScript Number components, such as { x, y, z }. Never use THREE.Vector3, Float32Array, GPU buffers, or scene transforms as physics state.
+- Store mass, time, orientation, integration intermediates, and orbital parameters as JavaScript numbers.
+- Implement a floating origin equal to the active rocketâ€™s current inertial position.
+- Render the active rocket at exactly (0, 0, 0) every frame.
+- Before GPU upload, subtract that same origin from Earth, launchsite, debris, trajectory points, and starfield anchors using CPU double precision.
+- Keep camera position and controls local to the rocket. Rendering must never modify authoritative state.
+- Floating-origin subtraction alone is insufficient for a planet-sized mesh: use locally anchored surface patches with LOD or high/low coordinate encoding. Do not send large absolute surface coordinates into float32 vertex calculations.
+- Avoid coplanar surfaces and unreasonable near-plane values. Verify surface contact and distant planetary views without visible precision jitter.
+- Construct the renderer with both required flags:
+
+new THREE.WebGLRenderer({
+  antialias: true,
+  logarithmicDepthBuffer: true,
+});
+
+Custom depth-writing shaders must support Three.js logarithmic depth.
+
+## Physics and rocket behaviour
+
+### Forces and integration
+
+Compute altitude as length(position) - EARTH_RADIUS and gravity as:
+
+accelerationGravity = -EARTH_GM * position / |position|Â³
+
+Use coupled RK4 integration for position, velocity, and propellant mass during atmospheric flight, thrusting, and ordinary coast simulation. Evaluate forces using each RK4 intermediate state.
+
+Run fixed simulation steps independently of display frame rate. Reduce achieved warp when processing cannot keep up; never silently discard simulated time.
+
+Use this continuous atmosphere:
+
+h = max(0, altitude)
+density = SEA_LEVEL_DENSITY * exp(-h / ATMOSPHERE_SCALE_HEIGHT)
+density *= 1 - smoothstep(KARMAN_ALTITUDE, ATMOSPHERE_TOP, h)
+density = 0 when h >= ATMOSPHERE_TOP
+
+Implement clamped cubic smoothstep. The KÃ¡rmÃ¡n line is a displayed reference, not an abrupt force boundary.
+
+For the initial nonrotating atmosphere:
+
+vAir = velocity
+q = 0.5 * density * |vAir|Â²
+dragForce = -0.5 * density * Cd * referenceArea * |vAir| * vAir
+
+Handle zero speed safely. Display current dynamic pressure and Max Q, the maximum recorded since launch.
+
+### Propellant and staging
+
+- Represent engines, tanks, structural parts, and decouplers explicitly.
+- Track dry mass and remaining propellant separately; derive total attached mass from parts.
+- Compute thrust from throttle and configured engine thrust.
+- Burn propellant using massFlow = thrust / (Isp * SURFACE_GRAVITY).
+- Apply thrust acceleration using instantaneous mass.
+- Validate ideal vacuum burns against deltaV = Isp * SURFACE_GRAVITY * ln(initialMass / finalMass).
+- Split steps at fuel exhaustion and staging events. Never permit negative fuel or thrust from an empty engine feed.
+- Decoupling removes the detached sectionâ€™s dry mass, remaining fuel, and assigned decoupler mass exactly once.
+- Detached objects inherit their separation position and velocity. Any separation impulse must be explicit.
+
+### Time warp and on-rails flight
+
+Use analytical Keplerian two-body propagation when warp > 4Ã—, altitude > 140,000 m, and thrust is zero.
+
+- Use a universal-variable Kepler solver supporting elliptic, parabolic, and hyperbolic trajectories.
+- Propagate from a stored inertial state and epoch; do not approximate rails with large integration steps.
+- Thrusting and atmospheric flight require RK4; cap warp at 4Ã— while either applies.
+- Switch modes without position, velocity, mass, or time discontinuities.
+- Predict and split at the first atmosphere-entry, surface-contact, staging, or burn event. Endpoint-only checks must not skip an atmospheric passage during a large warp step.
+- Handle surface collision without tunnelling or NaNs.
+
+## Procedural visuals and sound
+
+Earth visuals may use bundled public-domain assets or procedural CanvasTexture and GLSL. Use deterministic seeds for procedural generation.
+
+Rocket geometry and optional audio may be generated or sourced locally under the asset rules above. Initialize audio only after user interaction.
+
+Atmosphere and cloud shells are visual effects and must not alter collision radius or physics density.
+
+## File structure
+
+index.html
+package.json
+src/
+  main.js
+  physics/
+    constants.js
+    state.js
+    vectors.js
+    gravity.js
+    atmosphere.js
+    rk4.js
+    kepler.js
+    events.js
+    simulation.js
+  render/
+    renderer.js
+    floatingOrigin.js
+    camera.js
+    earth.js
+    surfacePatches.js
+    clouds.js
+    atmosphere.js
+    stars.js
+    rocketView.js
+    shaders/
+      earth.glsl
+      atmosphere.glsl
+  rocket/
+    parts.js
+    vehicle.js
+    propulsion.js
+    staging.js
+  ui/
+    controls.js
+    hud.js
+    orbitMap.js
+    styles.css
+  audio/
+    engineAudio.js
+tests/
+  physics.test.js
+  kepler.test.js
+  staging.test.js
+
+main.js wires modules together. physics/ and rocket/ must not import rendering or UI modules. UI submits commands; rendering consumes simulation snapshots.
+
+## Four-milestone build plan
+
+1. Foundation and precision
+   - Establish Vite, constants, numeric state, renderer, floating origin, camera, and procedural Earth/launchsite.
+   - Exit: rocket remains at render origin; pad, surface, and orbital views remain stable at real scale; production build loads without external requests.
+2. Launch, atmosphere, and staging
+   - Implement RK4, gravity, throttle, attitude control, mass flow, drag, collision, staging, and flight telemetry.
+   - Exit: fuel exhaustion and decoupling preserve correct mass accounting; ideal vacuum delta-v matches Tsiolkovsky; Max Q records correctly; results are independent of display frame rate.
+3. Orbits and time warp
+   - Implement orbital elements, trajectory display, Kepler propagation, warp eligibility, and event-boundary transitions.
+   - Exit: rails conserve two-body energy and angular momentum within documented tolerances; mode changes are continuous; high warp cannot skip reentry.
+4. Visual completion and verification
+   - Complete procedural clouds, stars, atmosphere, audio, controls, reset flow, and responsive HUD.
+   - Exit: automated physics checks and production build pass; manually verify launch, staging, orbit, warp, and reentry offline; confirm no missing assets, console errors, visible precision jitter, or files exceeding the line limit.
+
+=== FILE: src/physics/atmosphere.js ===
+import {
+  ATMOSPHERE_SCALE_HEIGHT, ATMOSPHERE_TOP, KARMAN_ALTITUDE, SEA_LEVEL_DENSITY,
+} from './constants.js';
+import { surfaceVelocity } from './earthFrame.js';
+import { altitudeOf } from './state.js';
+import { dot, length, scale } from './vectors.js';
+
+export function densityAt(altitude) {
+  if (altitude >= ATMOSPHERE_TOP) return 0;
+  const h = Math.max(0, altitude);
+  const t = Math.max(0, (h - KARMAN_ALTITUDE) / (ATMOSPHERE_TOP - KARMAN_ALTITUDE));
+  return SEA_LEVEL_DENSITY * Math.exp(-h / ATMOSPHERE_SCALE_HEIGHT) * (1 - t * t * (3 - 2 * t));
+}
+
+export function dynamicPressure(state) {
+  if (state.dominantBody === 'moon') return 0;
+  const relative = surfaceVelocity(state);
+  return 0.5 * densityAt(altitudeOf(state.position)) * dot(relative, relative);
+}
+
+export function dragAcceleration(state, diameter, mass, extraDragArea = 0) {
+  if (state.dominantBody === 'moon') return { x: 0, y: 0, z: 0 };
+  const relative = surfaceVelocity(state);
+  const area = Math.PI * (diameter / 2) ** 2;
+  return scale(relative, -0.5 * densityAt(altitudeOf(state.position)) * (0.25 * area + extraDragArea) * length(relative) / mass);
+}
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const smoothstep = (e0, e1, x) => {
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+};
+
+export function computeHeatingIntensity(speed, q) {
+  if (!(speed > 900) || !(q > 80)) return 0;
+  const speedGate = smoothstep(900, 1850, speed);
+  const pressureGate = smoothstep(80, 2_800, q);
+  const heatFlux = Math.sqrt(2 * q) * speed * speed;
+  const fluxFactor = smoothstep(1.2e8, 6.2e9, heatFlux);
+  return clamp01(speedGate * pressureGate * (0.22 + 0.78 * fluxFactor));
+}
+
+
+=== FILE: src/physics/earthFrame.js ===
+import { EARTH_ROTATION_RATE, SIDEREAL_DAY } from './constants.js';
+import { spinRate } from './bodies.js';
+import { cross, length, sub, unit, vec } from './vectors.js';
+
+export const NORTH_AXIS = Object.freeze(vec(0, 1, 0));
+export const earthAngle = time => (time % SIDEREAL_DAY) * EARTH_ROTATION_RATE;
+
+export function rotateEarth(point, angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return vec(c * point.x + s * point.z, point.y, c * point.z - s * point.x);
+}
+
+export const groundVelocity = (position, body) => vec(spinRate(body) * position.z, 0, -spinRate(body) * position.x);
+export const surfaceVelocity = ({ position, velocity, dominantBody }) => sub(velocity, groundVelocity(position, dominantBody));
+
+export function localFrame(position) {
+  const up = unit(position);
+  const tangent = cross(NORTH_AXIS, up);
+  const east = length(tangent) > 1e-12 ? unit(tangent) : vec(0, 0, -1);
+  return { up, east, north: cross(up, east) };
+}
+
+
+=== FILE: src/render/atmosphere.js ===
+import { AdditiveBlending, BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { vec } from '../physics/vectors.js';
+import { ATMO_RADIUS, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
+import { placeRelative } from './floatingOrigin.js';
+import { ATMOSPHERE_FRAGMENT_SHADER, ATMOSPHERE_VERTEX_SHADER } from './shaders/atmosphere.glsl.js';
+
+const EARTH_CENTER = vec(0, 0, 0);
+
+export function createAtmosphere(scene, sunDirection) {
+  const sun = new Vector3(
+    sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,
+    sunDirection?.y ?? DEFAULT_SUN_DIRECTION.y,
+    sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
+  ).normalize();
+
+  const material = new ShaderMaterial({
+    uniforms: {
+      uSunDirection: { value: sun },
+      uCameraUp: { value: new Vector3(1, 0, 0) },
+      uCamAltNorm: { value: 0 },
+      uCEarth: { value: 0 },
+      uCAtmo: { value: -0.05 },
+      uCameraAltitude: { value: 0 },
+    },
+    vertexShader: ATMOSPHERE_VERTEX_SHADER,
+    fragmentShader: ATMOSPHERE_FRAGMENT_SHADER,
+    side: BackSide,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  });
+
+  const geometry = new SphereGeometry(ATMO_RADIUS, 96, 64);
+  const mesh = new Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  scene.add(mesh);
+
+  function update(metrics, origin, sunDir) {
+    placeRelative(mesh, EARTH_CENTER, origin);
+    if (sunDir) material.uniforms.uSunDirection.value.copy(sunDir).normalize();
+    material.uniforms.uCameraUp.value.set(metrics.up.x, metrics.up.y, metrics.up.z);
+    material.uniforms.uCamAltNorm.value = metrics.altNorm;
+    material.uniforms.uCEarth.value = metrics.cEarth;
+    material.uniforms.uCAtmo.value = metrics.cAtmo;
+    material.uniforms.uCameraAltitude.value = metrics.altitude;
+  }
+
+  update.dispose = () => {
+    geometry.dispose();
+    material.dispose();
+    mesh.removeFromParent();
+  };
+
+  return update;
+}
+
+
+=== FILE: src/render/atmosphereMath.js ===
+import { EARTH_RADIUS, KARMAN_ALTITUDE } from '../physics/constants.js';
+
+export const ATMO_VISUAL_TOP = 180_000;          // m; visual scattering shell height
+export const CLOUD_ALTITUDE = 13_500;            // m; drifting procedural cloud layer
+export const ATMO_RADIUS = EARTH_RADIUS + ATMO_VISUAL_TOP;
+export const CLOUD_RADIUS = EARTH_RADIUS + CLOUD_ALTITUDE;
+export const ATMO_RADIUS_NORM = ATMO_RADIUS / EARTH_RADIUS;
+export const CLOUD_RADIUS_NORM = CLOUD_RADIUS / EARTH_RADIUS;
+
+export const DEFAULT_SUN_DIRECTION = (() => {
+  const x = 1;
+  const y = 0.68;
+  const z = 0.32;
+  const inv = 1 / Math.hypot(x, y, z);
+  return { x: x * inv, y: y * inv, z: z * inv };
+})();
+
+export function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes cancellation-free 64-bit camera metrics relative to Earth's center
+ * so GPU float32 ray-sphere intersections stay exact down to sea level.
+ */
+export function computeCameraMetrics(cameraPosition) {
+  const radius = Math.hypot(cameraPosition.x, cameraPosition.y, cameraPosition.z);
+  const safeRadius = Math.max(radius, 1);
+  const altitude = Math.max(0, radius - EARTH_RADIUS);
+  const altNorm = altitude / EARTH_RADIUS;
+  const rNorm = 1 + altNorm;
+  return {
+    radius,
+    altitude,
+    altNorm,
+    up: {
+      x: cameraPosition.x / safeRadius,
+      y: cameraPosition.y / safeRadius,
+      z: cameraPosition.z / safeRadius,
+    },
+    cEarth: altNorm * (2 + altNorm),
+    cAtmo: (rNorm - ATMO_RADIUS_NORM) * (rNorm + ATMO_RADIUS_NORM),
+  };
+}
+
+/**
+ * Smooth altitude curve for launchpad blue sky -> 35 km dark indigo -> 100 km starry black.
+ */
+export function computeSkyTransition(altitude) {
+  const h = Math.max(0, altitude);
+  const densityFade = Math.exp(-h / 18_500);
+  const karmanCutoff = 1 - smoothstep(65_000, KARMAN_ALTITUDE, h);
+  const daylight = Math.max(0, Math.min(1, densityFade * karmanCutoff));
+  const starDarkness = smoothstep(14_000, 88_000, h);
+  const indigoFactor = smoothstep(8_000, 35_000, h) * (1 - smoothstep(45_000, 95_000, h));
+  return { daylight, starDarkness, indigoFactor };
+}
+
+
+=== FILE: src/render/clouds.js ===
+import { DoubleSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { vec } from '../physics/vectors.js';
+import { CLOUD_RADIUS, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
+import { placeRelative } from './floatingOrigin.js';
+import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
+import { CLOUDS_FRAGMENT_SHADER, CLOUDS_VERTEX_SHADER } from './shaders/clouds.glsl.js';
+
+const EARTH_CENTER = vec(0, 0, 0);
+const CLOUD_SUPER_ROTATION = 0.00018; // rad/s gentle atmospheric wind drift
+
+export function createClouds(scene, sunDirection) {
+  const sun = new Vector3(
+    sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,
+    sunDirection?.y ?? DEFAULT_SUN_DIRECTION.y,
+    sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
+  ).normalize();
+
+  const fallbackCloud = createFallbackTexture(0, 0, 0, 255, false);
+  const material = new ShaderMaterial({
+    uniforms: {
+      uCloudMap: { value: fallbackCloud },
+      uHasCloudMap: { value: 0 },
+      uSunDirection: { value: sun },
+      uCameraUp: { value: new Vector3(1, 0, 0) },
+      uCamAltNorm: { value: 0 },
+      uCEarth: { value: 0 },
+      uCAtmo: { value: -0.05 },
+      uCameraAltitude: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: CLOUDS_VERTEX_SHADER,
+    fragmentShader: CLOUDS_FRAGMENT_SHADER,
+    side: DoubleSide,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+
+  const cloudLoader = loadPlanetaryTexture('earth_clouds_4k.webp', {
+    srgb: false,
+    anisotropy: 4,
+    fallback: fallbackCloud,
+    onLoad: tex => {
+      material.uniforms.uCloudMap.value = tex;
+      material.uniforms.uHasCloudMap.value = 1;
+      fallbackCloud.dispose();
+    },
+  });
+
+  const geometry = new SphereGeometry(CLOUD_RADIUS, 128, 96);
+  const mesh = new Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  scene.add(mesh);
+
+  function update(metrics, origin, angle, time, sunDir) {
+    placeRelative(mesh, EARTH_CENTER, origin);
+    mesh.rotation.y = angle + time * CLOUD_SUPER_ROTATION;
+    if (sunDir) material.uniforms.uSunDirection.value.copy(sunDir).normalize();
+    material.uniforms.uCameraUp.value.set(metrics.up.x, metrics.up.y, metrics.up.z);
+    material.uniforms.uCamAltNorm.value = metrics.altNorm;
+    material.uniforms.uCEarth.value = metrics.cEarth;
+    material.uniforms.uCAtmo.value = metrics.cAtmo;
+    material.uniforms.uCameraAltitude.value = metrics.altitude;
+    material.uniforms.uTime.value = time;
+  }
+
+  update.dispose = () => {
+    cloudLoader.cancel();
+    material.uniforms.uCloudMap.value?.dispose();
+    geometry.dispose();
+    material.dispose();
+    mesh.removeFromParent();
+  };
+
+  return update;
+}
+
+
+=== FILE: src/render/earth.js ===
+import { Color, ShaderMaterial, Vector3 } from 'three';
+import { earthAngle } from '../physics/earthFrame.js';
+import { createAtmosphere } from './atmosphere.js';
+import { computeCameraMetrics, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
+import { createClouds } from './clouds.js';
+import { createLaunchpad } from './launchpad.js';
+import { EARTH_FRAGMENT_SHADER, EARTH_VERTEX_SHADER } from './shaders/earth.glsl.js';
+import { createSurfacePatches } from './surfacePatches.js';
+import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
+import { terrainTexture } from './terrainTexture.js';
+
+export function createEarth(scene, sunDirection) {
+  scene.background = new Color(0x000000);
+  const sun = new Vector3(
+    sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,
+    sunDirection?.y ?? DEFAULT_SUN_DIRECTION.y,
+    sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
+  ).normalize();
+
+  const fallbackDay = terrainTexture();
+  const fallbackNight = createFallbackTexture(0, 0, 0, 255, true);
+  const fallbackSpec = createFallbackTexture(0, 0, 0, 255, false);
+
+  const material = new ShaderMaterial({
+    uniforms: {
+      uTerrainMap: { value: fallbackDay },
+      uNightMap: { value: fallbackNight },
+      uSpecularMap: { value: fallbackSpec },
+      uHasNightMap: { value: 0 },
+      uHasSpecularMap: { value: 0 },
+      uSunDirection: { value: sun },
+      uCameraUp: { value: new Vector3(1, 0, 0) },
+      uCamAltNorm: { value: 0 },
+      uCEarth: { value: 0 },
+      uCAtmo: { value: -0.05 },
+      uCameraAltitude: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: EARTH_VERTEX_SHADER,
+    fragmentShader: EARTH_FRAGMENT_SHADER,
+  });
+
+  const dayLoader = loadPlanetaryTexture('earth_day_4k.webp', {
+    srgb: true,
+    anisotropy: 8,
+    fallback: fallbackDay,
+    onLoad: tex => {
+      material.uniforms.uTerrainMap.value = tex;
+      fallbackDay.dispose();
+    },
+  });
+  const nightLoader = loadPlanetaryTexture('earth_night_4k.webp', {
+    srgb: true,
+    anisotropy: 4,
+    fallback: fallbackNight,
+    onLoad: tex => {
+      material.uniforms.uNightMap.value = tex;
+      material.uniforms.uHasNightMap.value = 1;
+      fallbackNight.dispose();
+    },
+  });
+  const specLoader = loadPlanetaryTexture('earth_specular_4k.webp', {
+    srgb: false,
+    anisotropy: 4,
+    fallback: fallbackSpec,
+    onLoad: tex => {
+      material.uniforms.uSpecularMap.value = tex;
+      material.uniforms.uHasSpecularMap.value = 1;
+      fallbackSpec.dispose();
+    },
+  });
+
+  const surface = createSurfacePatches(scene, material);
+  const clouds = createClouds(scene, sun);
+  const atmosphere = createAtmosphere(scene, sun);
+  const pad = createLaunchpad();
+  scene.add(pad.group, pad.plumeLight);
+
+  function update(cameraPosition, origin, time, nextSun, flight = null) {
+    const angle = earthAngle(time);
+    const metrics = computeCameraMetrics(cameraPosition);
+    if (nextSun) sun.copy(nextSun).normalize();
+
+    material.uniforms.uCameraUp.value.set(metrics.up.x, metrics.up.y, metrics.up.z);
+    material.uniforms.uCamAltNorm.value = metrics.altNorm;
+    material.uniforms.uCEarth.value = metrics.cEarth;
+    material.uniforms.uCAtmo.value = metrics.cAtmo;
+    material.uniforms.uCameraAltitude.value = metrics.altitude;
+    material.uniforms.uTime.value = time;
+
+    surface(cameraPosition, origin, angle);
+    clouds(metrics, origin, angle, time, sun);
+    atmosphere(metrics, origin, sun);
+    pad.update(origin, time, sun, flight);
+  }
+
+  update.pad = pad;
+  update.dispose = () => {
+    dayLoader.cancel();
+    nightLoader.cancel();
+    specLoader.cancel();
+    material.uniforms.uTerrainMap.value?.dispose();
+    material.uniforms.uNightMap.value?.dispose();
+    material.uniforms.uSpecularMap.value?.dispose();
+    material.dispose();
+    clouds.dispose();
+    atmosphere.dispose();
+    pad.dispose();
+  };
+
+  return update;
+}
+
+
+=== FILE: src/render/surfacePatches.js ===
+import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three';
+import { EARTH_RADIUS } from '../physics/constants.js';
+import { rotateEarth } from '../physics/earthFrame.js';
+import { add, dot, length, scale, sub, vec } from '../physics/vectors.js';
+import { placeRelative } from './floatingOrigin.js';
+
+const GRID = 12;
+const MAX_LEVEL = 16;
+const faces = [
+  [vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)],
+  [vec(-1, 0, 0), vec(0, 0, 1), vec(0, 1, 0)],
+  [vec(0, 1, 0), vec(0, 0, 1), vec(1, 0, 0)],
+  [vec(0, -1, 0), vec(1, 0, 0), vec(0, 0, 1)],
+  [vec(0, 0, 1), vec(1, 0, 0), vec(0, 1, 0)],
+  [vec(0, 0, -1), vec(0, 1, 0), vec(1, 0, 0)],
+];
+
+function point(face, u, v, radius) {
+  const p = add(face[0], add(scale(face[1], u), scale(face[2], v)));
+  return scale(p, radius / length(p));
+}
+
+function makeTile(face, u, v, size, level, radius) {
+  return { face, u, v, size, level, radius, anchor: point(face, u + size / 2, v + size / 2, radius) };
+}
+
+function patchGeometry(tile) {
+  const { face, u, v, size, anchor, radius } = tile;
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const centerU = Math.atan2(-anchor.z, anchor.x) / (2 * Math.PI) + 0.5;
+  const cellWidth = radius * size / GRID;
+  const skirt = Math.max(0.02, 2 * cellWidth ** 2 / radius);
+
+  function vertex(i, j, depth) {
+    const p = point(face, u + size * i / GRID, v + size * j / GRID, radius);
+    const normal = scale(p, 1 / radius);
+    const offset = sub(scale(p, 1 - depth / radius), anchor);
+    const longitude = Math.hypot(normal.x, normal.z) < 1e-12
+      ? centerU : Math.atan2(-normal.z, normal.x) / (2 * Math.PI) + 0.5;
+    uvs.push(longitude + Math.round(centerU - longitude), Math.asin(normal.y) / Math.PI + 0.5);
+    positions.push(offset.x, offset.y, offset.z);
+    normals.push(normal.x, normal.y, normal.z);
+    return positions.length / 3 - 1;
+  }
+
+  const gridIndex = (i, j) => j * (GRID + 1) + i;
+  for (let j = 0; j <= GRID; j++) {
+    for (let i = 0; i <= GRID; i++) {
+      const a = vertex(i, j, 0);
+      if (i < GRID && j < GRID) indices.push(a, a + 1, a + GRID + 1, a + 1, a + GRID + 2, a + GRID + 1);
+    }
+  }
+
+  // Inward skirts cover the chord gaps between neighbors of different resolution.
+  for (const edge of [i => [i, 0], i => [GRID, i], i => [GRID - i, GRID], i => [0, GRID - i]]) {
+    let lastTop;
+    let lastBottom;
+    for (let i = 0; i <= GRID; i++) {
+      const coord = edge(i);
+      const top = gridIndex(...coord);
+      const bottom = vertex(...coord, skirt);
+      if (i > 0) indices.push(lastTop, bottom, top, lastTop, lastBottom, bottom);
+      lastTop = top;
+      lastBottom = bottom;
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
+  const roots = faces.map(face => makeTile(face, -1, -1, 2, 0, radius));
+  let visible = new Set();
+  const cache = new Set();
+
+  function visit(tile, cameraPosition, cameraDirection, horizon, origin, next, angle) {
+    const reach = radius * tile.size / Math.SQRT2;
+    if (dot(tile.anchor, cameraDirection) + reach < horizon) return;
+    const distance = length(sub(tile.anchor, cameraPosition));
+    const threshold = radius * tile.size * (tile.split ? 2.5 : 2.15);
+    tile.split = tile.level < 2 || (tile.level < MAX_LEVEL && distance < threshold);
+    if (tile.split) {
+      const half = tile.size / 2;
+      tile.children ??= [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => (
+        makeTile(tile.face, tile.u + i * half, tile.v + j * half, half, tile.level + 1, radius)
+      ));
+      for (const child of tile.children) visit(child, cameraPosition, cameraDirection, horizon, origin, next, angle);
+      return;
+    }
+    if (!tile.mesh) {
+      tile.mesh = new Mesh(patchGeometry(tile), material);
+      cache.add(tile);
+    }
+    if (!visible.has(tile)) scene.add(tile.mesh);
+    placeRelative(tile.mesh, rotateEarth(tile.anchor, angle), origin);
+    tile.mesh.rotation.y = angle;
+    next.add(tile);
+  }
+
+  return (inertialCamera, origin, angle = 0) => {
+    const cameraPosition = rotateEarth(inertialCamera, -angle);
+    const next = new Set();
+    const cameraDistance = length(cameraPosition);
+    const cameraDirection = scale(cameraPosition, 1 / cameraDistance);
+    const horizon = radius ** 2 / cameraDistance;
+    for (const root of roots) visit(root, cameraPosition, cameraDirection, horizon, origin, next, angle);
+    for (const tile of visible) {
+      if (!next.has(tile)) {
+        scene.remove(tile.mesh);
+        cache.delete(tile);
+        cache.add(tile);
+      }
+    }
+    visible = next;
+    if (cache.size > 1800) {
+      for (const tile of cache) {
+        if (cache.size <= 1800) break;
+        if (visible.has(tile)) continue;
+        tile.mesh.geometry.dispose();
+        tile.mesh = null;
+        cache.delete(tile);
+      }
+    }
+  };
+}
+
+
+=== FILE: src/render/terrainTexture.js ===
+import { CanvasTexture, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
+import { continents } from '../physics/coastlines.js';
+import { createFallbackTexture } from './planetaryTextures.js';
+
+function randomField(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7 + 17.4) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function noise(x, y) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  return (
+    (randomField(ix, iy) * (1 - u) + randomField(ix + 1, iy) * u) * (1 - v) +
+    (randomField(ix, iy + 1) * (1 - u) + randomField(ix + 1, iy + 1) * u) * v
+  );
+}
+
+export function terrainTexture() {
+  if (typeof document === 'undefined') {
+    return createFallbackTexture(18, 62, 108, 255, true);
+  }
+  const width = 2048;
+  const height = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.fillStyle = 'white';
+  for (const coast of continents) {
+    context.beginPath();
+    for (const [longitude, latitude] of coast) {
+      context.lineTo((longitude + 180) * width / 360, (90 - latitude) * height / 180);
+    }
+    context.closePath();
+    context.fill();
+  }
+  const mask = context.getImageData(0, 0, width, height).data;
+  const image = context.createImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    const latitude = 90 - y * 180 / height;
+    for (let x = 0; x < width; x++) {
+      const longitude = x * 360 / width - 180;
+      const broad = noise(x / 78, y / 68);
+      const detail = noise(x / 17, y / 13);
+      const grain = noise(x / 3, y / 3);
+      const sx = Math.round(x + (detail - 0.5) * 11 + (grain - 0.5) * 3);
+      const sy = Math.max(0, Math.min(height - 1, Math.round(y + (broad - 0.5) * 13)));
+      const land = mask[(sy * width + (sx + width) % width) * 4 + 3] > 100;
+      const climate = Math.abs(latitude) + (broad - 0.5) * 16;
+      const arid = latitude > 13 && latitude < 35 && longitude > -18 && longitude < 65;
+      const ice = latitude < -69 + 7 * broad || latitude > 83 + 3 * detail || (land && climate > 72);
+      const relief = broad * 0.54 + detail * 0.33 + grain * 0.13;
+      let color;
+      if (ice) color = [183 + relief * 59, 207 + relief * 39, 220 + relief * 31];
+      else if (arid && land) color = [132 + 64 * relief, 103 + 54 * relief, 64 + 47 * relief];
+      else if (land) color = [40 + 87 * relief, 66 + 81 * relief, 45 + 56 * relief];
+      else color = [12 + 10 * relief, 45 + 25 * relief, 74 + 41 * relief];
+      image.data.set([...color, 255], (y * width + x) * 4);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.minFilter = LinearMipmapLinearFilter;
+  return texture;
+}
+
+
+=== FILE: src/render/shaders/atmosphere.glsl.js ===
+import { SCATTERING_GLSL } from './scattering.glsl.js';
+
+export const ATMOSPHERE_VERTEX_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+
+varying vec3 vToFragment;
+
+void main() {
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vToFragment = worldPosition.xyz - cameraPosition;
+
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
+}
+`;
+
+export const ATMOSPHERE_FRAGMENT_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+
+uniform vec3 uSunDirection;
+uniform vec3 uCameraUp;
+uniform float uCamAltNorm;
+uniform float uCEarth;
+uniform float uCAtmo;
+uniform float uCameraAltitude;
+
+varying vec3 vToFragment;
+
+${SCATTERING_GLSL}
+
+void main() {
+  vec3 rd = normalize(vToFragment);
+  vec3 sunDir = normalize(uSunDirection);
+  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
+
+  float b = dot(ro, rd);
+  float discAtmo = b * b - uCAtmo;
+  if (discAtmo <= 0.0) discard;
+
+  float sqAtmo = sqrt(discAtmo);
+  float tNear = max(0.0, -b - sqAtmo);
+  float tFar = -b + sqAtmo;
+  if (tFar <= tNear) discard;
+
+  // Cancellation-free clamp against Earth's sphere intersection when looking downward
+  float discEarth = b * b - uCEarth;
+  if (discEarth > 0.0 && b < 0.0) {
+    float tHitEarth = uCEarth / max(1e-6, -b + sqrt(discEarth));
+    tFar = min(tFar, tHitEarth);
+  }
+  if (tFar <= tNear + 1e-6) discard;
+
+  // Expand mesospheric limb visibility only from orbit while keeping 0-100 km ascent physically pure
+  float upDot = dot(rd, uCameraUp);
+  float orbitalWeight = smoothstep(70000.0, 220000.0, uCameraAltitude);
+  float rayMinRadSqM1 = b < 0.0 ? max(0.0, uCEarth - b * b) : uCEarth;
+  float limbProximity = exp(-rayMinRadSqM1 * 20.0) * smoothstep(0.05, -0.05, upDot);
+  float limbWeight = orbitalWeight * limbProximity;
+
+  vec3 scatter;
+  vec3 trans;
+  integrateAtmosphere(ro, rd, uCEarth, tNear, tFar, sunDir, limbWeight, scatter, trans);
+
+  // Enrich midday zenith sky blue on launchpad and deep dark indigo at 35 km
+  float zenithUp = smoothstep(-0.04, 0.50, upDot);
+  float sunDay = smoothstep(-0.15, 0.25, dot(uCameraUp, sunDir));
+  float lowAlt = 1.0 - smoothstep(1000.0, 22000.0, uCameraAltitude);
+  scatter *= mix(vec3(1.0), vec3(0.84, 0.96, 1.18), lowAlt * zenithUp);
+
+  float stratoBand = smoothstep(8000.0, 35000.0, uCameraAltitude)
+                   * (1.0 - smoothstep(42000.0, 82000.0, uCameraAltitude));
+  scatter += vec3(0.007, 0.016, 0.064) * stratoBand * sunDay * (0.45 + 0.55 * zenithUp);
+
+  // Subtle warm orange-red terminator limb enhancement in orbit right along Earth's twilight arc
+  if (orbitalWeight > 0.01) {
+    float tClosest = clamp(-b, tNear, tFar);
+    vec3 pTan = normalize(ro + rd * tClosest);
+    float tanSun = dot(pTan, sunDir);
+    float termBand = exp(-pow((tanSun - 0.02) / 0.16, 2.0));
+    float dayLimb = smoothstep(0.02, 0.38, tanSun);
+    float minH = rayMinRadSqM1 / (sqrt(1.0 + rayMinRadSqM1) + 1.0);
+    float outerFeather = 1.0 - smoothstep(0.010, R_ATMO_NORM - 1.0, minH);
+    float haloShell = exp(-minH * 145.0) * outerFeather * outerFeather;
+    scatter += vec3(0.08, 0.32, 0.92) * dayLimb * haloShell * orbitalWeight * 0.78;
+    scatter += vec3(1.15, 0.34, 0.07) * termBand * haloShell * orbitalWeight * 1.05;
+    scatter *= mix(1.0, outerFeather, orbitalWeight);
+  }
+
+  // Pure starry black above the limb by 100 km (Karman line) while preserving Earth's limb
+  float spaceUp = smoothstep(-0.12, 0.04, upDot);
+  float karmanZenithFade = 1.0 - smoothstep(70000.0, 100000.0, uCameraAltitude) * spaceUp;
+  scatter *= mix(1.0, karmanZenithFade, 1.0 - limbProximity * orbitalWeight);
+
+  vec3 color = toneMapHDR(scatter, ATMOSPHERE_EXPOSURE);
+  gl_FragColor = vec4(color, 1.0);
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <logdepthbuf_fragment>
+}
+`;
+
+
+=== FILE: src/render/shaders/clouds.glsl.js ===
+import { SCATTERING_GLSL } from './scattering.glsl.js';
+
+export const CLOUDS_VERTEX_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+varying vec3 vToFragment;
+
+void main() {
+  vUv = uv;
+  vLocalDir = normalize(position);
+  vWorldNormal = normalize(mat3(modelMatrix) * normalize(position));
+
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vToFragment = worldPosition.xyz - cameraPosition;
+
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
+}
+`;
+
+export const CLOUDS_FRAGMENT_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+
+uniform sampler2D uCloudMap;
+uniform float uHasCloudMap;
+uniform vec3 uSunDirection;
+uniform vec3 uCameraUp;
+uniform float uCamAltNorm;
+uniform float uCEarth;
+uniform float uCAtmo;
+uniform float uCameraAltitude;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+varying vec3 vToFragment;
+
+${SCATTERING_GLSL}
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+float fbmClouds(vec3 p) {
+  float value = 0.0;
+  float amp = 0.52;
+  for (int i = 0; i < 4; i++) {
+    value += amp * noise3(p);
+    p = p * 2.07 + vec3(13.7, -7.3, 5.1);
+    amp *= 0.50;
+  }
+  return value;
+}
+
+float cloudDensity(vec3 dir, float drift) {
+  vec3 windPos = vec3(dir.x * 1.15, dir.y * 1.65, dir.z * 1.15) * 4.6;
+  float swirlA = noise3(windPos * 0.85 + vec3(drift * 0.15, 0.0, -drift * 0.10));
+  float swirlB = noise3(windPos * 1.40 + vec3(-drift * 0.12, 3.1, drift * 0.18));
+  vec3 warp = vec3(swirlA - 0.5, (swirlB - 0.5) * 0.55, swirlB - swirlA) * 1.35;
+
+  float base = fbmClouds(windPos + warp + vec3(drift * 0.08, 0.0, drift * 0.04));
+  float lat = abs(dir.y);
+  float bands = 0.08 * exp(-pow(lat / 0.18, 2.0))
+              + 0.06 * exp(-pow((lat - 0.65) / 0.24, 2.0))
+              - 0.06 * exp(-pow((lat - 0.34) / 0.14, 2.0));
+  return smoothstep(0.51, 0.80, base + bands);
+}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 sunDir = normalize(uSunDirection);
+  float distMeters = length(vToFragment);
+  vec3 rd = vToFragment / max(distMeters, 1e-4);
+
+  // Fade smoothly while passing through the 13.5 km deck and suppress grazing horizon stacking
+  float deckDist = abs(uCameraAltitude - 13500.0);
+  float deckFade = smoothstep(1800.0, 6500.0, deckDist);
+  if (deckFade < 0.01) discard;
+
+  float ndotv = abs(dot(N, -rd));
+  float fromBelow = 1.0 - smoothstep(10000.0, 18000.0, uCameraAltitude);
+  float highAlt = smoothstep(15000.0, 35000.0, uCameraAltitude);
+  // Above 13.5 km, rays clearing Earth's limb always have ndotv <= 0.065; fade strictly inside Earth's disk
+  float horizonFade = smoothstep(mix(0.068, 0.14, highAlt), mix(0.32, 0.48, highAlt), ndotv);
+  if (horizonFade < 0.005) discard;
+
+  float drift = uTime * 0.008;
+  vec3 dir = normalize(vLocalDir);
+  float procDensity = cloudDensity(dir, drift);
+  float density = procDensity;
+  if (uHasCloudMap > 0.5) {
+    float mapCloud = texture2D(uCloudMap, vUv).r;
+    float polarClean = 1.0 - 0.35 * smoothstep(0.86, 0.98, abs(dir.y));
+    float wisp = fbmClouds(dir * 12.0 + vec3(drift * 0.20, 0.0, -drift * 0.14));
+    float mapped = smoothstep(0.14, 0.84, mapCloud * polarClean) * (0.76 + 0.44 * wisp);
+    density = clamp(mapped + procDensity * 0.16, 0.0, 1.0);
+  }
+  if (density < 0.015) discard;
+
+  float ndotl = dot(N, sunDir);
+  float sunVis = 1.0;
+  vec3 sunOd = sunOpticalDepth(N * 1.0021, 0.0021, sunDir, 0.0, sunVis);
+  vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.70 * sunOd.y + BETA_OZONE * sunOd.z));
+  float wrapDiff = smoothstep(-0.14, 0.30, ndotl);
+  vec3 sunsetWarm = mix(vec3(1.22, 0.44, 0.18), vec3(1.0, 0.98, 0.96), smoothstep(-0.04, 0.28, ndotl));
+  vec3 litCloud = vec3(0.95, 0.97, 1.0) * (vec3(0.010, 0.014, 0.022) + wrapDiff * sunTrans * sunsetWarm * 1.48);
+
+  // Softly blend underside clouds into sky when viewed from launchpad
+  litCloud = mix(litCloud, mix(litCloud, vec3(0.82, 0.89, 0.98), 0.24), fromBelow);
+
+  // Gentle grazing atmospheric blend without brightening into a white rim
+  float grazing = pow(1.0 - ndotv, 2.4);
+  vec3 limbTint = mix(vec3(0.95, 0.48, 0.22), vec3(0.45, 0.74, 0.98), smoothstep(-0.04, 0.28, ndotl));
+  litCloud = mix(litCloud, limbTint * 0.85, grazing * 0.28 * (1.0 - fromBelow));
+
+  vec3 color = toneMapHDR(litCloud, ATMOSPHERE_EXPOSURE);
+  float alpha = density * mix(0.76, 0.46, fromBelow) * deckFade * horizonFade * mix(1.0, 0.86, highAlt);
+
+  gl_FragColor = vec4(color, alpha);
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <logdepthbuf_fragment>
+}
+`;
+
+
+=== FILE: src/render/shaders/earth.glsl.js ===
+import { SCATTERING_GLSL } from './scattering.glsl.js';
+
+export const EARTH_VERTEX_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
+varying vec3 vToFragment;
+
+void main() {
+  vUv = uv;
+  vLocalNormal = normalize(normal);
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+
+  vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+  vToFragment = worldPosition.xyz - cameraPosition;
+
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
+}
+`;
+
+export const EARTH_FRAGMENT_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+
+uniform sampler2D uTerrainMap;
+uniform sampler2D uNightMap;
+uniform sampler2D uSpecularMap;
+uniform float uHasNightMap;
+uniform float uHasSpecularMap;
+uniform vec3 uSunDirection;
+uniform vec3 uCameraUp;
+uniform float uCamAltNorm;
+uniform float uCEarth;
+uniform float uCAtmo;
+uniform float uCameraAltitude;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
+varying vec3 vToFragment;
+
+${SCATTERING_GLSL}
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+float detectOcean(vec3 col) {
+  return smoothstep(0.025, 0.011, col.r) * smoothstep(0.004, 0.030, col.b - col.g);
+}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 localN = normalize(vLocalNormal);
+  vec3 sunDir = normalize(uSunDirection);
+  float distMeters = length(vToFragment);
+  vec3 rd = vToFragment / max(distMeters, 1e-4);
+  vec3 V = -rd;
+
+  vec3 albedo = texture2D(uTerrainMap, vUv).rgb;
+  float oceanMask = uHasSpecularMap > 0.5 ? texture2D(uSpecularMap, vUv).r : detectOcean(albedo);
+  float iceMask = smoothstep(0.32, 0.55, albedo.r) * smoothstep(0.35, 0.62, albedo.b);
+  float landMask = clamp(1.0 - oceanMask, 0.0, 1.0);
+
+  // Lift deep NASA Blue Marble ocean scatter floor while keeping coastal bathymetry & reefs vivid
+  vec3 deepOceanFloor = vec3(0.005, 0.020, 0.062);
+  vec3 oceanAlbedo = deepOceanFloor + albedo * vec3(0.95, 1.35, 1.85);
+  albedo = mix(albedo, oceanAlbedo, oceanMask * 0.85);
+
+  // Crisp close-range procedural micro-detail so low-altitude terrain stays sharp
+  float nearDetail = 1.0 - smoothstep(1800.0, 75000.0, distMeters);
+  if (nearDetail > 0.01) {
+    float ultraClose = 1.0 - smoothstep(450.0, 9500.0, distMeters);
+    float grain = noise3(localN * 18000.0) * 0.55 + noise3(localN * 72000.0) * 0.45;
+    float micro = noise3(localN * 190000.0);
+    float detailSignal = mix(grain, grain * 0.55 + micro * 0.45, ultraClose);
+    albedo *= mix(1.0, 0.80 + 0.40 * detailSignal, nearDetail * (0.55 + 0.45 * landMask));
+  }
+
+  // Sun irradiance with warm atmospheric sunset attenuation across the terminator
+  float ndotl = dot(N, sunDir);
+  float dayWrap = smoothstep(-0.12, 0.22, ndotl);
+  float diffuse = max(0.0, ndotl);
+  float sunVis = 1.0;
+  vec3 sunOd = sunOpticalDepth(N * 1.00008, 0.00008, sunDir, 0.0, sunVis);
+  vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.85 * sunOd.y + BETA_OZONE * sunOd.z));
+  vec3 terminatorTint = mix(vec3(1.18, 0.42, 0.14), vec3(1.0, 0.97, 0.92), smoothstep(-0.04, 0.30, ndotl));
+  vec3 sunLight = mix(terminatorTint * 0.25, sunTrans * 1.48 + vec3(0.06, 0.05, 0.04), smoothstep(-0.08, 0.24, ndotl));
+
+  // Ocean specular sunlight reflection (crisp sun glint + broader Fresnel sheen)
+  vec3 H = normalize(sunDir + V);
+  float ndoth = max(0.0, dot(N, H));
+  float ndotv = max(0.0, dot(N, V));
+  float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.5);
+  float glintTight = pow(ndoth, 110.0) * 1.65;
+  float glintBroad = pow(ndoth, 20.0) * 0.28;
+  vec3 specColor = (glintTight + glintBroad) * oceanMask * (0.35 + 0.65 * fresnel) * dayWrap * sunTrans * 1.55;
+
+  // Subtle ambient earthshine on the night side and sky fill on the day side
+  vec3 ambient = mix(vec3(0.006, 0.010, 0.018), vec3(0.036, 0.062, 0.104), smoothstep(-0.22, 0.35, ndotl));
+  vec3 surface = albedo * (ambient + diffuse * sunLight * 1.38) + specColor;
+
+  // Real NASA Black Marble night lights (with procedural fallback while texture loads)
+  float nightMask = smoothstep(0.04, -0.20, ndotl);
+  if (nightMask > 0.01) {
+    float padFade = smoothstep(25000.0, 130000.0, uCameraAltitude + distMeters * 0.25);
+    if (uHasNightMap > 0.5) {
+      vec3 rawNight = texture2D(uNightMap, vUv).rgb;
+      float nightLum = dot(rawNight, vec3(0.2126, 0.7152, 0.0722));
+      float warmth = smoothstep(-0.02, 0.04, rawNight.r - rawNight.b * 0.65);
+      float cityIntensity = (smoothstep(0.042, 0.28, nightLum) + 0.60 * pow(max(0.0, nightLum - 0.042), 1.35)) * warmth;
+      vec3 cityTint = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.15, 0.75, nightLum));
+      vec3 cityCol = mix(cityTint, rawNight * vec3(1.15, 0.96, 0.72), 0.35);
+      surface += cityCol * cityIntensity * nightMask * padFade * 1.45;
+    } else if (landMask > 0.1) {
+      float coastal = max(
+        max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.004, 0.0)).rgb),
+            detectOcean(texture2D(uTerrainMap, vUv - vec2(0.004, 0.0)).rgb)),
+        max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.0, 0.006)).rgb),
+            detectOcean(texture2D(uTerrainMap, vUv - vec2(0.0, 0.006)).rgb))
+      );
+      float lat = abs(localN.y);
+      float latWeight = smoothstep(0.84, 0.20, lat);
+      float desertPenalty = 1.0 - 0.70 * smoothstep(0.20, 0.36, albedo.r - albedo.b);
+      float region = noise3(localN * 14.0);
+      float metro = noise3(localN * 64.0);
+      float cluster = noise3(localN * 195.0);
+      float grid = noise3(localN * 520.0);
+
+      float density = smoothstep(0.44, 0.80, region + coastal * 0.28)
+                    * smoothstep(0.48, 0.82, metro + coastal * 0.22)
+                    * smoothstep(0.46, 0.78, cluster)
+                    * (0.35 + 0.65 * smoothstep(0.48, 0.84, grid));
+      float cityGlow = density * landMask * (1.0 - iceMask) * latWeight * desertPenalty * nightMask * padFade;
+      vec3 cityCol = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.30, 0.85, grid));
+      surface += cityCol * cityGlow * 1.35;
+    }
+  }
+
+  // Calibrated Rayleigh aerial perspective matched continuously to the atmosphere shell at the horizon
+  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
+  float b = dot(ro, rd);
+  float discAtmo = b * b - uCAtmo;
+  if (discAtmo > 0.0) {
+    float sq = sqrt(discAtmo);
+    float tNear = max(0.0, -b - sq);
+    float tFrag = distMeters / 6371000.0;
+    float tFar = min(-b + sq, tFrag);
+    if (tFar > tNear + 1e-6) {
+      float grazing = pow(1.0 - ndotv, 2.6);
+      float orbitalWeight = smoothstep(70000.0, 220000.0, uCameraAltitude);
+      vec3 inScatter;
+      vec3 trans;
+      integrateAtmosphere(ro, rd, uCEarth, tNear, tFar, sunDir, grazing * orbitalWeight * 0.75, inScatter, trans);
+
+      float hazeStrength = mix(0.28, 1.0, grazing);
+      vec3 softTrans = mix(vec3(1.0), trans, mix(0.42, 1.0, grazing));
+      surface = surface * softTrans + inScatter * hazeStrength;
+
+      if (orbitalWeight > 0.01) {
+        float termBand = exp(-pow((ndotl - 0.02) / 0.16, 2.0));
+        float dayLimb = smoothstep(0.02, 0.38, ndotl);
+        float rimEdge = pow(grazing, 4.0) * orbitalWeight;
+        surface += (vec3(0.08, 0.32, 0.92) * dayLimb * 0.78 + vec3(1.15, 0.34, 0.07) * termBand * 1.05) * rimEdge;
+      }
+    }
+  }
+
+  vec3 color = toneMapHDR(surface, ATMOSPHERE_EXPOSURE);
+  gl_FragColor = vec4(color, 1.0);
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <logdepthbuf_fragment>
+}
+`;
+
+
+=== FILE: src/render/shaders/scattering.glsl.js ===
+import { ATMO_RADIUS_NORM } from '../atmosphereMath.js';
+
+export const SCATTERING_GLSL = /* glsl */ `
+const float R_EARTH_NORM = 1.0;
+const float R_ATMO_NORM = ${ATMO_RADIUS_NORM.toFixed(8)};
+const float H_RAYLEIGH = 0.00133417;     // 8.5 km / 6371 km
+const float H_MIE = 0.00018835;          // 1.2 km / 6371 km
+const float H_LIMB_EXT = 0.00486580;     // 31.0 km / 6371 km (mesospheric orbital halo)
+const float ATMOSPHERE_EXPOSURE = 0.72;
+
+// Physical Rayleigh + Mie + Ozone coefficients scaled to Earth-radius units
+const vec3 BETA_R = vec3(16.5, 52.0, 152.0);
+const vec3 BETA_M = vec3(1.5);
+const vec3 BETA_OZONE = vec3(3.6, 4.8, 0.25);
+
+float acesScalar(float v) {
+  return clamp((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// Consistent filmic ACES tone mapping with hue preservation on luminous horizon rays
+vec3 toneMapHDR(vec3 hdr, float exposure) {
+  vec3 x = max(hdr, vec3(0.0)) * exposure;
+  vec3 perChan = vec3(acesScalar(x.r), acesScalar(x.g), acesScalar(x.b));
+  float lum = dot(x, vec3(0.2126, 0.7152, 0.0722));
+  if (lum < 1e-5) return vec3(0.0);
+  float mappedLum = acesScalar(lum) * 0.88;
+  vec3 huePreserving = clamp(x * (mappedLum / lum), 0.0, 0.94);
+  float peakBlend = smoothstep(0.6, 2.2, lum) * 0.30;
+  return mix(huePreserving, perChan, peakBlend);
+}
+
+float phaseRayleigh(float cosTheta) {
+  return 0.0596831036 * (1.0 + cosTheta * cosTheta);
+}
+
+float phaseMie(float cosTheta, float g) {
+  float g2 = g * g;
+  float denom = max(0.0001, 1.0 + g2 - 2.0 * g * cosTheta);
+  return 0.0795774715 * ((1.0 - g2) / (denom * sqrt(denom)));
+}
+
+float ozoneDensity(float h) {
+  return max(0.0, 1.0 - abs(h - 0.00392) / 0.00280);
+}
+
+vec3 sampleDensity(float h, float limbWeight) {
+  float safeH = max(0.0, h);
+  float topMask = 1.0 - smoothstep(0.0155, 0.0280, safeH);
+  float dR = exp(-safeH / H_RAYLEIGH);
+  float dLimb = limbWeight * 0.16 * exp(-safeH / H_LIMB_EXT) * topMask;
+  float dM = exp(-safeH / H_MIE) * (1.0 - smoothstep(0.004, 0.010, safeH));
+  float dO = ozoneDensity(safeH);
+  return vec3(dR + dLimb, dM, dO);
+}
+
+// 3-step midpoint quadrature for sun optical depth (cancellation-free Earth shadow)
+vec3 sunOpticalDepth(vec3 p, float h, vec3 sunDir, float limbWeight, out float sunVis) {
+  float r = 1.0 + max(0.0, h);
+  float b = dot(p, sunDir);
+  float r2Minus1 = h * (2.0 + h);
+
+  float rMinSqMinus1 = r2Minus1 - b * b;
+  sunVis = b >= 0.0 ? 1.0 : smoothstep(-0.0024, 0.0018, rMinSqMinus1);
+  if (sunVis <= 0.001) return vec3(80.0);
+
+  float cAtmo = (r - R_ATMO_NORM) * (r + R_ATMO_NORM);
+  float disc = max(0.0, b * b - cAtmo);
+  float tExit = max(0.0, -b + sqrt(disc));
+
+  vec3 od = vec3(0.0);
+  float prev = 0.0;
+  for (int i = 1; i <= 3; i++) {
+    float u = float(i) / 3.0;
+    float cur = tExit * u * u;
+    float dt = cur - prev;
+    float ts = 0.5 * (prev + cur);
+    prev = cur;
+
+    float sR2M1 = r2Minus1 + ts * (2.0 * b + ts);
+    float sR = sqrt(1.0 + max(0.0, sR2M1));
+    float sh = sR2M1 / (sR + 1.0);
+    od += sampleDensity(sh, limbWeight * 0.30) * dt;
+  }
+  return od;
+}
+
+// Integrates Rayleigh + Mie in-scattering along [tNear, tFar] in Earth-radius units.
+// Uses 12-step exact segment transmittance to avoid grazing blue quadrature collapse.
+void integrateAtmosphere(
+  vec3 ro,
+  vec3 rd,
+  float cEarth,
+  float tNear,
+  float tFar,
+  vec3 sunDir,
+  float limbWeight,
+  out vec3 scatter,
+  out vec3 transmittance
+) {
+  const int STEPS = 12;
+  float span = max(0.0, tFar - tNear);
+  float b = dot(ro, rd);
+  float cosTheta = dot(rd, sunDir);
+  float pR = phaseRayleigh(cosTheta);
+  float pM = min(phaseMie(cosTheta, 0.76), 0.70);
+  bool clusterNear = (tNear <= 1e-6);
+
+  vec3 odView = vec3(0.0);
+  vec3 sumR = vec3(0.0);
+  vec3 sumM = vec3(0.0);
+  float msBlue = 0.0;
+  float prevT = tNear;
+
+  for (int i = 1; i <= STEPS; i++) {
+    float u = float(i) / float(STEPS);
+    float frac = clusterNear ? (u * u) : u;
+    float curT = tNear + span * frac;
+    float dt = curT - prevT;
+    float t = 0.5 * (prevT + curT);
+    prevT = curT;
+
+    float r2Minus1 = cEarth + t * (2.0 * b + t);
+    float r = sqrt(1.0 + max(0.0, r2Minus1));
+    float h = r2Minus1 / (r + 1.0);
+    vec3 p = ro + rd * t;
+
+    vec3 d = sampleDensity(h, limbWeight);
+    vec3 stepOd = d * dt;
+    vec3 startOd = odView;
+    odView += stepOd;
+
+    float sunVis = 1.0;
+    vec3 odSun = sunOpticalDepth(p, h, sunDir, limbWeight, sunVis);
+    if (sunVis > 0.001) {
+      vec3 tauStart = BETA_R * (startOd.x + odSun.x)
+                    + BETA_M * 1.15 * (startOd.y + odSun.y)
+                    + BETA_OZONE * (startOd.z + odSun.z);
+      vec3 stepTau = BETA_R * stepOd.x + BETA_M * 1.15 * stepOd.y + BETA_OZONE * stepOd.z;
+      vec3 safeTau = max(stepTau, vec3(1e-4));
+      vec3 stepTrans = mix(1.0 - 0.5 * stepTau, (1.0 - exp(-stepTau)) / safeTau, step(vec3(1e-4), stepTau));
+      vec3 atten = exp(-tauStart) * stepTrans * sunVis;
+      sumR += d.x * atten * dt;
+      sumM += d.y * atten * dt;
+
+      float pDotSun = dot(p, sunDir) / r;
+      float dayFactor = smoothstep(0.18, 0.55, pDotSun) * (1.0 - smoothstep(0.015, 0.025, h));
+      float vTauB = BETA_R.b * startOd.x;
+      float sTauB = BETA_R.b * stepOd.x;
+      float sTransB = sTauB > 1e-4 ? (1.0 - exp(-sTauB)) / sTauB : 1.0 - 0.5 * sTauB;
+      msBlue += d.x * exp(-vTauB) * sTransB * dayFactor * dt;
+    }
+  }
+
+  vec3 viewTau = BETA_R * odView.x + BETA_M * 1.15 * odView.y + BETA_OZONE * odView.z;
+  transmittance = exp(-viewTau);
+  vec3 msFill = vec3(0.22, 0.58, 1.0) * (msBlue * BETA_R.b * 0.022);
+  scatter = 16.5 * (sumR * BETA_R * pR + sumM * BETA_M * pM + msFill);
+}
+`;
+
+
