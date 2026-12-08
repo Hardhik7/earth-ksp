@@ -35,11 +35,21 @@ function start() {
   let simulation;
 
   let mapView = false;
+  let hudHidden = false;
   let previous = null;
   let backlog = 0;
   let warp = 1;
   let achieved = 1;
   const audio = createEngineAudio();
+
+  function setHudHidden(next) {
+    hudHidden = Boolean(next);
+    if (hudHidden && flight.contains(document.activeElement)) {
+      document.activeElement.blur?.();
+    }
+    flight.classList.toggle('hud-hidden', hudHidden);
+    flight.setAttribute('aria-hidden', String(hudHidden));
+  }
 
   function setStart(nextOrbit) {
     orbitStart = nextOrbit;
@@ -60,6 +70,9 @@ function start() {
 
   const actions = {
     inMap: () => mapView,
+    isHudHidden: () => hudHidden,
+    toggleHud: () => setHudHidden(!hudHidden),
+    setHudHidden,
     cycleFocus: () => { focusIndex = (focusIndex + 1) % focuses.length; },
     cycleCameraMode: () => {
       const mode = renderer?.cycleCameraMode?.();
@@ -98,6 +111,7 @@ function start() {
   function openFlight(nextOrbit) {
     vab.hidden = true;
     viewport.hidden = flight.hidden = false;
+    setHudHidden(false);
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
     });
@@ -109,6 +123,7 @@ function start() {
     openFlight(false);
   });
   function openVab() {
+    setHudHidden(false);
     viewport.hidden = flight.hidden = true;
     vab.hidden = false;
     controls.reset();
@@ -160,8 +175,9 @@ function start() {
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
+    const paused = document.hidden || !vab.hidden || document.getElementById('mission-summary').open || Boolean(snapshot.mission.result);
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
-    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1));
+    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused });
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);

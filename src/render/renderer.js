@@ -8,6 +8,7 @@ import { createLunarMap } from './lunarMap.js';
 import { createEarth } from './earth.js';
 import { createRocketView } from './rocketView.js';
 import { createStars } from './stars.js';
+import { createSun } from './sun.js';
 import { createTrajectory } from './trajectory.js';
 import { onMapClick } from './mapPicking.js';
 
@@ -31,8 +32,10 @@ export function createRenderer(container, placeNode) {
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
   const stars = createStars(scene);
+  const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
   const projection = new Vector3();
+  let pixelRatio = 1;
   let origin;
   onMapClick(canvas, (x, y) => {
     const rect = canvas.getBoundingClientRect();
@@ -49,7 +52,8 @@ export function createRenderer(container, placeNode) {
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -57,9 +61,13 @@ export function createRenderer(container, placeNode) {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  function draw(snapshot, map, delta) {
+  function draw(snapshot, map, delta, options = {}) {
     const height = stackHeight(snapshot.vehicle.slice(snapshot.activeStage));
-    const cameraPosition = update(snapshot.position, height * 0.30, map, delta);
+    const cameraPosition = update(snapshot.position, height * 0.30, map, delta, {
+      snapshot,
+      warp: options.warp ?? 1,
+      paused: Boolean(options.paused),
+    });
     const altitude = Math.max(0, cameraPosition.length() - EARTH_RADIUS);
     const { daylight, starDarkness } = computeSkyTransition(altitude);
     container.style.setProperty('--daylight', daylight.toFixed(3));
@@ -67,7 +75,8 @@ export function createRenderer(container, placeNode) {
     earth(cameraPosition, snapshot.position, snapshot.time, sun.position);
     moon(cameraPosition, snapshot.position, map.moon);
     lunarMap(map, snapshot.position);
-    stars(snapshot.position, starDarkness, cameraPosition);
+    stars(snapshot.position, starDarkness, cameraPosition, pixelRatio);
+    sunSky(cameraPosition, snapshot.position, daylight, map.moon?.position, sun.position);
     rocket(snapshot, sun.position, camera.position);
     origin = snapshot.position;
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);

@@ -1,20 +1,29 @@
 ﻿const capturedKeys = new Set([
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
-  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period',
+  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2',
 ]);
 
 export function createControls(actions) {
   const pressed = new Set();
   let commands = {};
   window.addEventListener('keydown', event => {
-    if (actions.inBuilder() || !capturedKeys.has(event.code) || event.altKey || event.metaKey) return;
+    if (actions.inBuilder() || event.altKey || event.metaKey) return;
+    if (event.code === 'Escape') {
+      if (actions.isHudHidden?.()) {
+        event.preventDefault();
+        if (!event.repeat) actions.setHudHidden?.(false);
+      }
+      return;
+    }
+    if (!capturedKeys.has(event.code)) return;
     if (event.code === 'Tab' && (!actions.inMap() || event.shiftKey)) return;
     if (event.code === 'KeyV' && actions.inMap()) return;
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     pressed.add(event.code);
     if (event.repeat) return;
+    if (event.code === 'F2') actions.toggleHud?.();
     if (event.code === 'KeyZ') commands.throttle = 1;
     if (event.code === 'KeyX') commands.throttle = 0;
     if (event.code === 'Space') commands.stage = true;

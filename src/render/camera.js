@@ -1,7 +1,9 @@
 ﻿import { PerspectiveCamera, Vector3 } from 'three';
+import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
-import { EARTH_RADIUS } from '../physics/constants.js';
+import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 import { NORTH_AXIS } from '../physics/earthFrame.js';
+import { smoothstep } from './atmosphereMath.js';
 
 export const CAMERA_MAX_ELEVATION = 85 * Math.PI / 180;
 export const CAMERA_MODES = ['horizon', 'orbital'];
@@ -11,6 +13,44 @@ const NORTH_VEC = new Vector3(NORTH_AXIS.x, NORTH_AXIS.y, NORTH_AXIS.z);
 const FALLBACK_REF = new Vector3(0, 0, 1);
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function computeCameraShake(snapshot) {
+  if (!snapshot || snapshot.crashed || snapshot.mission?.result) {
+    return { intensity: 0, liftoff: 0, aero: 0, heating: 0 };
+  }
+  const totalThrust = (snapshot.liquidThrust ?? 0) + (snapshot.solidThrust ?? 0);
+  const stage = snapshot.vehicle?.[snapshot.activeStage];
+  const maxThrust = (stage?.engine?.thrust ?? 0) + (stage?.booster?.thrust ?? 0);
+  const thrustRatio = maxThrust > 0 ? clamp(totalThrust / maxThrust, 0, 1) : (totalThrust > 0 ? 1 : 0);
+  const thrustScale = totalThrust > 0
+    ? clamp(Math.pow(thrustRatio, 0.75) * (0.60 + 0.40 * clamp(totalThrust / 3_000_000, 0, 1.15)), 0, 1.15)
+    : 0;
+  const altitude = Math.max(0, snapshot.telemetry?.altitude ?? 0);
+  const padEnvelope = snapshot.dominantBody === 'moon' || altitude >= 200 ? 0 : (1 - smoothstep(30, 200, altitude));
+  const liftoff = clamp(thrustScale * padEnvelope, 0, 1);
+
+  const q = Math.max(0, snapshot.telemetry?.dynamicPressure ?? 0);
+  const aero = snapshot.dominantBody === 'moon' || q <= 15_000 ? 0 : smoothstep(15_000, 42_000, q);
+
+  const speed = Math.max(0, snapshot.telemetry?.surfaceSpeed ?? 0);
+  const heating = snapshot.dominantBody === 'moon' || snapshot.landed ? 0 : computeHeatingIntensity(speed, q);
+
+  const intensity = clamp(liftoff * 0.72 + aero * 0.62 + heating * 0.85, 0, 1);
+  return { intensity, liftoff, aero, heating };
+}
+
+function sampleShakeOffset(phase, highMix) {
+  const lowX = Math.sin(phase * 38.3) * 0.62 + Math.cos(phase * 59.1 + 1.1) * 0.38;
+  const lowY = Math.cos(phase * 42.7 + 0.7) * 0.60 + Math.sin(phase * 64.9 + 2.3) * 0.40;
+  const highX = Math.sin(phase * 86.4 + 0.4) * 0.56 + Math.cos(phase * 113.2 + 1.9) * 0.44;
+  const highY = Math.cos(phase * 92.1 + 1.5) * 0.56 + Math.sin(phase * 119.7 + 0.8) * 0.44;
+  return {
+    sx: lowX + (highX - lowX) * highMix,
+    sy: lowY + (highY - lowY) * highMix,
+    tx: lowY * 0.5 + highX * 0.5,
+    ty: lowX * 0.5 + highY * 0.5,
+  };
+}
 
 export function buildOrbitBasis(upAxis, rightOut = new Vector3(), forwardOut = new Vector3(), upOut = new Vector3()) {
   if (upOut !== upAxis) upOut.copy(upAxis);
@@ -26,34 +66,19 @@ export function buildOrbitBasis(upAxis, rightOut = new Vector3(), forwardOut = n
 
 export function createCamera(canvas) {
   const camera = new PerspectiveCamera(47, 1, 0.15, 150_000_000);
-  const radial = new Vector3();
-  const basisRight = new Vector3();
-  const basisForward = new Vector3();
-  const basisUp = new Vector3();
-  const target = new Vector3();
-  const absolute = new Vector3();
-  const orbitDirection = new Vector3();
-  const lastFlightDir = new Vector3();
-  const cameraWorld = new Vector3();
-  const lunarOffset = new Vector3();
+  const radial = new Vector3(), basisRight = new Vector3(), basisForward = new Vector3();
+  const basisUp = new Vector3(), target = new Vector3(), absolute = new Vector3();
+  const orbitDirection = new Vector3(), lastFlightDir = new Vector3(), cameraWorld = new Vector3();
+  const lunarOffset = new Vector3(), camRight = new Vector3(), camUp = new Vector3(), lookTarget = new Vector3();
 
-  const flight = {
-    azimuth: 0.95 - Math.PI,
-    elevation: 0.14,
-    distance: 138,
-    mode: 'horizon',
-  };
+  const flight = { azimuth: 0.95 - Math.PI, elevation: 0.14, distance: 138, mode: 'horizon' };
   const mapState = {
-    azimuth: DEFAULT_MAP_AZIMUTH,
-    elevation: DEFAULT_MAP_ELEVATION,
-    zoomByFocus: { Rocket: 1, Earth: 1, Moon: 1 },
-    focus: 'Rocket',
+    azimuth: DEFAULT_MAP_AZIMUTH, elevation: DEFAULT_MAP_ELEVATION,
+    zoomByFocus: { Rocket: 1, Earth: 1, Moon: 1 }, focus: 'Rocket',
   };
 
-  let mapActive = false;
-  let hasFlightDir = false;
-  let flightModeChanged = false;
-  let drag = null;
+  let mapActive = false, hasFlightDir = false, flightModeChanged = false, drag = null;
+  let shakeLevel = 0, shakeHighFreq = 0, shakePhase = 0;
 
   function reset(orbit, height = 71) {
     flight.mode = 'horizon';
@@ -64,9 +89,8 @@ export function createCamera(canvas) {
     mapState.elevation = DEFAULT_MAP_ELEVATION;
     mapState.zoomByFocus = { Rocket: 1, Earth: 1, Moon: 1 };
     mapState.focus = 'Rocket';
-    mapActive = false;
-    hasFlightDir = false;
-    flightModeChanged = false;
+    mapActive = hasFlightDir = flightModeChanged = false;
+    shakeLevel = shakeHighFreq = shakePhase = 0;
   }
   reset(false);
 
@@ -135,7 +159,7 @@ export function createCamera(canvas) {
     }
   }
 
-  function applyOrbitPose(targetVec, upAxis, azimuth, elevation, distance, moonPos, mapExtent) {
+  function applyOrbitPose(targetVec, upAxis, azimuth, elevation, distance, moonPos, mapExtent, useShake = false) {
     const safeElevation = clamp(elevation, -CAMERA_MAX_ELEVATION, CAMERA_MAX_ELEVATION);
     buildOrbitBasis(upAxis, basisRight, basisForward, basisUp);
     const cosEl = Math.cos(safeElevation);
@@ -145,9 +169,21 @@ export function createCamera(canvas) {
       .addScaledVector(basisUp, Math.sin(safeElevation))
       .normalize();
     camera.position.copy(targetVec).addScaledVector(orbitDirection, distance);
+    lookTarget.copy(targetVec);
+    if (useShake && shakeLevel > 1e-4) {
+      camRight.crossVectors(basisUp, orbitDirection).normalize();
+      camUp.crossVectors(orbitDirection, camRight).normalize();
+      const { sx, sy, tx, ty } = sampleShakeOffset(shakePhase, shakeHighFreq);
+      const posAmp = clamp(distance * 0.005, 0.025, 0.55) * shakeLevel;
+      const angAmp = 0.0024 * shakeLevel;
+      camera.position.addScaledVector(camRight, sx * posAmp).addScaledVector(camUp, sy * posAmp);
+      lookTarget
+        .addScaledVector(camRight, sx * posAmp * 0.70 + tx * distance * angAmp)
+        .addScaledVector(camUp, sy * posAmp * 0.70 + ty * distance * angAmp);
+    }
     clampBodies(moonPos);
     camera.up.copy(basisUp);
-    camera.lookAt(targetVec);
+    camera.lookAt(lookTarget);
     camera.updateMatrixWorld();
 
     const far = Math.max(5.1e9, 2 * (cameraWorld.length() + mapExtent));
@@ -158,7 +194,7 @@ export function createCamera(canvas) {
     return orbitDirection;
   }
 
-  function update(position, targetHeight, map = {}) {
+  function update(position, targetHeight, map = {}, delta = 1 / 60, flightState = null) {
     absolute.set(position.x, position.y, position.z);
     const relPos = map.relative?.position ?? (map.center
       ? { x: position.x - map.center.x, y: position.y - map.center.y, z: position.z - map.center.z }
@@ -168,6 +204,8 @@ export function createCamera(canvas) {
     mapActive = Boolean(map.active);
 
     if (mapActive) {
+      shakeLevel = 0;
+      shakeHighFreq = 0;
       const focusName = map.focus ?? 'Rocket';
       const focusPos = map.focusPosition ?? position;
       mapState.focus = focusName;
@@ -178,6 +216,24 @@ export function createCamera(canvas) {
       target.set(focusPos.x - absolute.x, focusPos.y - absolute.y, focusPos.z - absolute.z);
       applyOrbitPose(target, NORTH_VEC, mapState.azimuth, mapState.elevation, mapDistance, moonPos, mapExtent);
       return cameraWorld.clone();
+    }
+
+    const snap = flightState?.snapshot ?? null;
+    const warp = flightState?.warp ?? 1;
+    const paused = Boolean(flightState?.paused);
+    const dt = Number.isFinite(delta) ? Math.max(0, delta) : 0;
+    const shakeOff = !snap || paused || warp >= 10 || warp > RAILS_WARP_THRESHOLD || snap.crashed || Boolean(snap.mission?.result);
+    if (shakeOff || dt <= 0) {
+      shakeLevel = 0;
+      shakeHighFreq = 0;
+    } else {
+      const { intensity, aero, heating } = computeCameraShake(snap);
+      const blend = 1 - Math.exp(-8 * dt);
+      shakeLevel += (intensity - shakeLevel) * blend;
+      const targetHigh = intensity > 0 ? clamp((aero * 0.7 + heating) / Math.max(0.25, intensity), 0, 1) : 0;
+      shakeHighFreq += (targetHigh - shakeHighFreq) * blend;
+      if (shakeLevel < 1e-4 && intensity === 0) shakeLevel = 0;
+      shakePhase += dt;
     }
 
     radial.set(relPos.x, relPos.y, relPos.z);
@@ -199,22 +255,16 @@ export function createCamera(canvas) {
 
     target.copy(radial).multiplyScalar(targetHeight);
     lastFlightDir.copy(
-      applyOrbitPose(target, activeUp, flight.azimuth, flight.elevation, flight.distance, moonPos, mapExtent),
+      applyOrbitPose(target, activeUp, flight.azimuth, flight.elevation, flight.distance, moonPos, mapExtent, true),
     );
     hasFlightDir = true;
     return cameraWorld.clone();
   }
 
   return {
-    camera,
-    reset,
-    update,
-    cycleMode,
-    setMode,
+    camera, reset, update, cycleMode, setMode,
     getMode: () => flight.mode,
-    getState: () => ({
-      flight: { ...flight },
-      map: { ...mapState, zoomByFocus: { ...mapState.zoomByFocus } },
-    }),
+    getShakeLevel: () => shakeLevel,
+    getState: () => ({ flight: { ...flight }, map: { ...mapState, zoomByFocus: { ...mapState.zoomByFocus } } }),
   };
 }

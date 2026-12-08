@@ -25,6 +25,13 @@ button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 #viewport canvas.dragging { cursor: grabbing; }
 
 .interface { position: fixed; inset: 0; pointer-events: none; }
+.interface.hud-hidden,
+.interface.hud-hidden * {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
 .interface button { pointer-events: auto; }
 .top-bar {
   position: absolute;
