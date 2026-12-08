@@ -1,4 +1,5 @@
-﻿import { EARTH_GM, EARTH_RADIUS } from './constants.js';
+﻿import { bodyRadius, bodyGM } from './bodies.js';
+import { EARTH_RADIUS } from './constants.js';
 import { stages } from '../rocket/parts.js';
 import { earthAngle, groundVelocity, rotateEarth } from './earthFrame.js';
 import { dot, length, sub, unit, vec } from './vectors.js';
@@ -9,7 +10,8 @@ export const PAD_ANCHOR = Object.freeze(vec(EARTH_RADIUS, 0, 0));
 export const ORBIT_ALTITUDE = 500_000;
 export const radialAttitude = Object.freeze({ x: Math.SQRT1_2, y: Math.SQRT1_2, z: 0, w: 0 });
 
-export function groundRadius(inertial, time = 0) {
+export function groundRadius(inertial, time = 0, body = 'earth') {
+  if (body === 'moon') return bodyRadius(body);
   const position = rotateEarth(inertial, -earthAngle(time));
   const offset = sub(position, PAD_ANCHOR);
   return offset.x > -1 && Math.hypot(offset.y, offset.z) <= PAD_RADIUS
@@ -18,11 +20,15 @@ export function groundRadius(inertial, time = 0) {
 }
 
 export function createState(orbit = false, vehicle = stages) {
-  const radius = EARTH_RADIUS + (orbit ? ORBIT_ALTITUDE : PAD_HEIGHT);
+  const lunar = orbit === 'lunar-orbit';
+  const dominantBody = lunar ? 'moon' : 'earth';
+  const altitude = lunar ? 100_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
+  const radius = bodyRadius(dominantBody) + altitude;
   const position = vec(radius, 0, 0);
   return {
+    dominantBody, legsDeployed: false,
     position,
-    velocity: orbit ? vec(0, 0, -Math.sqrt(EARTH_GM / radius)) : groundVelocity(position),
+    velocity: orbit ? vec(0, 0, -Math.sqrt(bodyGM(dominantBody) / radius)) : groundVelocity(position, dominantBody),
     attitude: radialAttitude,
     angularVelocity: vec(),
     vehicle,
@@ -32,7 +38,7 @@ export function createState(orbit = false, vehicle = stages) {
     skinTemperature: vehicle.map(() => 288),
     chute: { phase: 'packed', inflation: 0 },
     heatFlux: 0,
-    mission: { maxAltitude: radius - EARTH_RADIUS, orbitAchieved: orbit, peakG: 0, peakHeating: 0, result: null },
+    mission: { maxAltitude: altitude, orbitAchieved: Boolean(orbit), peakG: 0, peakHeating: 0, result: null },
     solidLit: false,
     activeStage: 0,
     throttle: 0,
@@ -50,5 +56,5 @@ export function elevation(position, axis) {
   return Math.asin(Math.max(-1, Math.min(1, dot(unit(position), axis))));
 }
 
-export const altitudeOf = position => length(position) - EARTH_RADIUS;
+export const altitudeOf = (position, body) => length(position) - bodyRadius(body);
 

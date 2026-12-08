@@ -1,3 +1,5 @@
+import { add } from '../physics/vectors.js';
+
 const get = id => document.getElementById(id);
 
 function formatApsis(apsis, missing) {
@@ -13,6 +15,15 @@ function formatApsis(apsis, missing) {
   return `${altitude} · ${countdown}`;
 }
 
+const km = distance => Math.round(distance / 1000).toLocaleString() + ' km';
+function encounterData(element, encounter) {
+  element.hidden = !encounter;
+  if (!encounter) return;
+  const periapsis = encounter.position ? 'Lunar periapsis ' + km(encounter.periapsis) + '\n' : '';
+  element.textContent = periapsis + 'Closest approach ' + km(encounter.closest);
+  element.title = 'Periapsis altitude above the lunar surface. Closest approach is measured from the lunar centre. Search covers the next orbit or 14 days, whichever comes first.';
+}
+
 export function createOrbitMap(project) {
   const layer = get('map-layer');
   const summary = get('apsides');
@@ -24,7 +35,11 @@ export function createOrbitMap(project) {
 
   return (map, { position }) => {
     layer.hidden = summary.hidden = !map.active;
+    get('map-focus').hidden = !map.active;
+    encounterData(get('flight-encounter'), map.encounter);
+    encounterData(get('planned-encounter'), map.node?.encounter);
     if (!map.active) return;
+    get('map-focus').firstChild.nodeValue = 'Focus: ' + map.focus + ' ';
     function pin(element, point) {
       const projected = point && project(point, position);
       element.hidden = !projected;
@@ -38,7 +53,10 @@ export function createOrbitMap(project) {
     ap.textContent = `Ap · ${apText.textContent}`;
     pe.textContent = `Pe · ${peText.textContent}`;
     pin(ship, position);
-    pin(ap, orbit?.ap?.position);
-    pin(pe, orbit?.pe.position);
+    pin(ap, orbit?.ap?.position && add(map.center, orbit.ap.position));
+    pin(pe, orbit?.pe.position && add(map.center, orbit.pe.position));
+    pin(get('map-moon'), map.focus === 'Earth' || map.relative.dominantBody === 'earth' ? map.moon.position : null);
+    pin(get('map-encounter'), map.encounter?.position);
+    pin(get('node-encounter'), map.node?.encounter?.position);
   };
 }

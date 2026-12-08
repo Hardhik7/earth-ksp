@@ -34,7 +34,7 @@
   border-radius: 8px; padding: 13px 17px; font-size: 13px; font-weight: 850; letter-spacing: .12em; }
 .vab button.vab-go:hover:not(:disabled) { background: #ffda9c; }
 .vab-go span { margin-left: 11px; font-size: 17px; }
-.vab-presets { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vab-presets { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 8px; }
 .vab-presets > span { padding-right: 10px; }
 .vab-presets button { text-align: left; padding: 9px 12px; min-width: 0; }
 .vab-presets strong, .vab-parts strong { display: block; font-size: 12px; font-weight: 660; line-height: 1.2; }
@@ -120,7 +120,7 @@
   .vab-launch { flex-direction: column-reverse; align-items: end; gap: 4px; }
   .vab-launch p { font-size: 10px; max-width: 150px; }
   .vab button.vab-go { padding: 8px 10px; }
-  .vab-presets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vab-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .vab-presets > span { grid-column: 1 / -1; }
   .vab-presets button { padding: 6px; }
   .vab-presets small { display: none; }

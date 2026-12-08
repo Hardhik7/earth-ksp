@@ -1,0 +1,11 @@
+#soi { padding: 1px 4px; border: 1px solid #758da65c; border-radius: 8px; color: #bfd9ea; font-size: 8px; letter-spacing: 0; white-space: nowrap; }
+.map-focus, #leg-control { margin-top: 5px; border: 1px solid var(--line); border-radius: 4px; background: #192c38; color: #c9e4ec; font-size: 10px; padding: 2px 5px; }
+.encounter-data { white-space: pre-line; font-size: 10px; line-height: 1.5; margin-top: 4px; color: var(--mint); }
+#planned-encounter { color: var(--accent); }
+.moon-label { position: absolute; transform: translate(-50%, 8px); color: #bccadb; font-size: 10px; text-shadow: 0 1px 3px #000; }
+.encounter-pin { position: absolute; transform: translate(8px,-100%); color: #b5ffe8; font-size: 10px; text-shadow: 0 1px 3px #000; }
+.encounter-pin::before { content: ''; position: absolute; bottom: -3px; left: -12px; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.encounter-pin.planned { color: var(--accent); transform: translate(8px,0); }
+.encounter-pin.planned::before { top: -3px; }
+@media (max-width: 650px) { #lunar-orbit { display: none; } }
+@media (max-width: 480px) { .telemetry .panel-heading { flex-wrap: wrap; gap: 2px; } }

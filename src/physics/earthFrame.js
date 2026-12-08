@@ -1,4 +1,5 @@
 import { EARTH_ROTATION_RATE, SIDEREAL_DAY } from './constants.js';
+import { spinRate } from './bodies.js';
 import { cross, length, sub, unit, vec } from './vectors.js';
 
 export const NORTH_AXIS = Object.freeze(vec(0, 1, 0));
@@ -10,8 +11,8 @@ export function rotateEarth(point, angle) {
   return vec(c * point.x + s * point.z, point.y, c * point.z - s * point.x);
 }
 
-export const groundVelocity = position => vec(EARTH_ROTATION_RATE * position.z, 0, -EARTH_ROTATION_RATE * position.x);
-export const surfaceVelocity = ({ position, velocity }) => sub(velocity, groundVelocity(position));
+export const groundVelocity = (position, body) => vec(spinRate(body) * position.z, 0, -spinRate(body) * position.x);
+export const surfaceVelocity = ({ position, velocity, dominantBody }) => sub(velocity, groundVelocity(position, dominantBody));
 
 export function localFrame(position) {
   const up = unit(position);

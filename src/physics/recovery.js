@@ -16,7 +16,7 @@ export function packStageIndex(state) {
 
 export function updateChute(state, dt) {
   const chute = state.chute;
-  if (chute.phase === 'packed' || state.landed || packStageIndex(state) < 0) return;
+  if (state.dominantBody === 'moon' || chute.phase === 'packed' || state.landed || packStageIndex(state) < 0) return;
   const relative = surfaceVelocity(state);
   const height = altitudeOf(state.position);
   if (dot(relative, state.position) < 0) {
@@ -48,7 +48,7 @@ export function updateThermal(state, dt) {
   const i = state.activeStage;
   const relative = surfaceVelocity(state);
   const speed = length(relative);
-  const rho = densityAt(altitudeOf(state.position));
+  const rho = state.dominantBody === 'moon' ? 0 : densityAt(altitudeOf(state.position));
   // Stagnation-point convective flux (W/m²), lumped skin heat capacity (J/m²/K).
   const flux = 0.00013 * Math.sqrt(rho) * speed ** 3;
   state.heatFlux = flux;
@@ -75,7 +75,7 @@ export function updateThermal(state, dt) {
 }
 
 export function recordFlight(state, properAcceleration = 0) {
-  const altitude = altitudeOf(state.position);
+  const altitude = altitudeOf(state.position, state.dominantBody);
   const mission = state.mission;
   mission.maxAltitude = Math.max(mission.maxAltitude, altitude);
   mission.peakG = Math.max(mission.peakG, properAcceleration / SURFACE_GRAVITY);
@@ -95,6 +95,16 @@ function finishMission(state, result) {
 
 export function resolveContact(state, time) {
   const speed = length(surfaceVelocity(state));
+  if (state.dominantBody === 'moon') {
+    state.mission.impactSpeed = speed;
+    const tolerance = state.vehicle[state.activeStage].legs && state.legsDeployed ? 8 : 2;
+    if (speed > tolerance) finishMission(state, 'Crash');
+    else {
+      state.landed = state.lunarTouchdown = true;
+      state.throttle = 0;
+    }
+    return;
+  }
   const ground = rotateEarth(unit(state.position), -earthAngle(time));
   const land = groundRadius(state.position, time) > EARTH_RADIUS ||
     landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);

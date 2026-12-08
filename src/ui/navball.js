@@ -27,7 +27,7 @@ export function createNavball(canvas) {
   const readoutBtn = document.getElementById('nav-readout');
 
   return snapshot => {
-    const { up, north, east } = localFrame(snapshot.position);
+    const { up, north, east } = localFrame(snapshot.relative.position);
     const right = rotate(vec(1, 0, 0), snapshot.attitude);
     const top = rotate(vec(0, 0, 1), snapshot.attitude);
     const forward = rotate(thrustAxis, snapshot.attitude);

@@ -1,8 +1,9 @@
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const get = id => document.getElementById(id);
 const velocityOrder = ['auto', 'surface', 'orbit'];
+const cameraLabels = { horizon: 'Horizon', orbital: 'Orbital' };
 
-export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, setSas, setVelocityMode, toggleMute }) {
+export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, setSas, setVelocityMode, toggleMute, cycleFocus, toggleLegs }) {
   const pad = get('pad');
   const orbit = get('orbit');
   const sas = get('sas');
@@ -14,12 +15,18 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   const navReadout = get('nav-readout');
   const controlsToggle = get('controls-toggle');
   const controlsDrawer = get('controls-drawer');
+  const cameraToast = get('camera-toast');
+  let toastFadeTimer = null;
+  let toastHideTimer = null;
   const sasModes = [...document.querySelectorAll('[data-sas]')];
   let currentVelocityMode = 'auto';
 
   const clickables = [
     [pad, () => setStart(false)],
     [orbit, () => setStart(true)],
+    [get('lunar-orbit'), () => setStart('lunar-orbit')],
+    [get('map-focus'), cycleFocus],
+    [get('leg-control'), toggleLegs],
     [sas, toggleSas],
     [get('reset'), reset],
     [map, toggleMap],
@@ -61,7 +68,26 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     lastValues.set(element, value);
   }
 
-  return (snapshot, { orbitStart, mapView, warp, achieved, muted = false }) => {
+  function hideCameraToast() {
+    clearTimeout(toastFadeTimer);
+    clearTimeout(toastHideTimer);
+    if (!cameraToast) return;
+    cameraToast.classList.remove('visible');
+    cameraToast.hidden = true;
+  }
+
+  function showCameraMode(mode) {
+    if (!cameraToast) return;
+    clearTimeout(toastFadeTimer);
+    clearTimeout(toastHideTimer);
+    cameraToast.textContent = `Camera: ${cameraLabels[mode] ?? mode}`;
+    cameraToast.hidden = false;
+    cameraToast.classList.add('visible');
+    toastFadeTimer = setTimeout(() => cameraToast.classList.remove('visible'), 1500);
+    toastHideTimer = setTimeout(() => { cameraToast.hidden = true; }, 1800);
+  }
+
+  const update = (snapshot, { orbitStart, mapView, warp, achieved, muted = false }) => {
     currentVelocityMode = snapshot.velocityMode;
     const { altitude, surfaceSpeed, orbitalSpeed, fuelRatio, peakTwr, pitch, dynamicPressure } = snapshot.telemetry;
     const kilometers = altitude >= 1000;
@@ -79,15 +105,21 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     put(outputs.twr, peakTwr.toFixed(2));
     throttleMeter.value = snapshot.throttle;
     fuelMeter.value = fuelRatio;
-    put(status, snapshot.mission.result ?? (snapshot.landed ? 'On pad' : 'In flight'));
+    put(status, snapshot.mission.result ?? (snapshot.lunarTouchdown ? 'Landed' : snapshot.landed ? 'On pad' : 'In flight'));
     status.classList.toggle('impact', snapshot.crashed);
     sas.firstChild.nodeValue = snapshot.sas ? 'SAS on ' : 'SAS off ';
     sas.setAttribute('aria-pressed', snapshot.sas);
     pad.setAttribute('aria-pressed', !orbitStart);
-    orbit.setAttribute('aria-pressed', orbitStart);
+    orbit.setAttribute('aria-pressed', orbitStart === true);
+    get('lunar-orbit').setAttribute('aria-pressed', orbitStart === 'lunar-orbit');
+    put(get('soi'), 'SOI: ' + snapshot.dominantBody.toUpperCase());
+    const legs = get('leg-control');
+    legs.hidden = !snapshot.vehicle.slice(snapshot.activeStage).some(stage => stage.legs);
+    legs.setAttribute('aria-pressed', snapshot.legsDeployed);
+    legs.firstChild.nodeValue = snapshot.legsDeployed ? 'Retract legs ' : 'Deploy legs ';
     map.setAttribute('aria-pressed', mapView);
     for (const button of sasModes) button.setAttribute('aria-pressed', snapshot.sas && button.dataset.sas === snapshot.sasMode);
-    put(site, orbitStart ? 'Circular orbit start · 500 km' : 'Equator · 0° N / 0° E');
+    put(site, orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km' : orbitStart ? 'Circular orbit start · 500 km' : 'Equator · 0° N / 0° E');
     const seconds = Math.floor(snapshot.time);
     put(outputs['mission-time'], `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`);
     put(outputs['warp-rate'], `${warp}×`);
@@ -99,4 +131,5 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
       if (audioLabel) audioLabel.textContent = muted ? 'Muted' : 'Sound';
     }
   };
+  return Object.assign(update, { showCameraMode, hideCameraToast });
 }

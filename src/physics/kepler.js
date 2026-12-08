@@ -1,7 +1,6 @@
-import { EARTH_GM } from './constants.js';
 import { add, dot, length, scale } from './vectors.js';
 
-const rootMu = Math.sqrt(EARTH_GM);
+import { bodyGM } from './bodies.js';
 
 function stumpff(z) {
   if (Math.abs(z) < 0.1) {
@@ -20,13 +19,15 @@ function stumpff(z) {
     : [2 * Math.sinh(x / 2) ** 2 / -z, (Math.sinh(x) / x - 1) / -z];
 }
 
-function universalCoefficients({ position, velocity }) {
+function universalCoefficients({ position, velocity, dominantBody }) {
+  const mu = bodyGM(dominantBody);
+  const rootMu = Math.sqrt(mu);
   const radius = length(position);
-  const alpha = 2 / radius - dot(velocity, velocity) / EARTH_GM;
-  return { radius, alpha, b: dot(position, velocity) / rootMu, a: 1 - alpha * radius };
+  const alpha = 2 / radius - dot(velocity, velocity) / mu;
+  return { radius, alpha, rootMu, b: dot(position, velocity) / rootMu, a: 1 - alpha * radius };
 }
 
-function universalTerms(chi, { radius, alpha, a, b }) {
+function universalTerms(chi, { radius, alpha, a, b, rootMu }) {
   const z = alpha * chi ** 2;
   const [c, s] = stumpff(z);
   const u1 = chi * (1 - z * s);
@@ -37,9 +38,10 @@ function universalTerms(chi, { radius, alpha, a, b }) {
 
 // Universal anomaly distributes samples around periapsis and gives each point
 // on the displayed conic an exact flight time, including between vertices.
-export function keplerArc(state, bound, outerRadius) {
+export function keplerArc(input, bound, outerRadius) {
+  const state = input.relative ?? input;
   const coefficients = universalCoefficients(state);
-  const { radius, alpha, b } = coefficients;
+  const { radius, alpha, b, rootMu } = coefficients;
   let end;
   if (bound) {
     end = 2 * Math.PI / Math.sqrt(alpha);
@@ -61,12 +63,14 @@ export function keplerArc(state, bound, outerRadius) {
   };
 }
 
-export function propagateKepler(state, duration) {
+// Both the input conic and the returned state use axes relative to the primary.
+export function propagateKepler(input, duration) {
+  const state = input.relative ?? input;
   const coefficients = universalCoefficients(state);
-  const { radius, alpha } = coefficients;
+  const { radius, alpha, rootMu } = coefficients;
   const period = alpha > 0 ? 2 * Math.PI / (rootMu * alpha ** 1.5) : Infinity;
   const dt = duration % period;
-  if (!dt) return { position: state.position, velocity: state.velocity };
+  if (!dt) return { position: state.position, velocity: state.velocity, dominantBody: state.dominantBody ?? 'earth' };
   const sign = Math.sign(dt);
   const target = Math.abs(dt);
   let low = 0;
@@ -91,26 +95,30 @@ export function propagateKepler(state, duration) {
   const finalRadius = length(position);
   const velocity = add(scale(state.position, -rootMu * u1 / (radius * finalRadius)),
     scale(state.velocity, 1 - u2 / finalRadius));
-  return { position, velocity };
+  return { position, velocity, dominantBody: state.dominantBody ?? 'earth' };
 }
 
-export function inboundCrossingTime(state, boundaryRadius) {
+export const inboundCrossingTime = (state, radius) => radiusCrossingTime(state, radius, false);
+export const outboundCrossingTime = (state, radius) => radiusCrossingTime(state, radius, true);
+
+function radiusCrossingTime(input, boundaryRadius, outbound) {
+  const state = input.relative ?? input;
   const coefficients = universalCoefficients(state);
   const { radius, alpha, a, b } = coefficients;
-  if (radius <= boundaryRadius) return 0;
+  if (outbound ? radius > boundaryRadius : radius <= boundaryRadius) return 0;
 
   // In the half-angle variable u, radius minus the boundary is a quadratic
-  // divided by (1 + alpha*u²). Its negative-slope root is the inbound crossing.
+  // divided by (1 + alpha*u²). Select the root with the requested radial direction.
   const delta = boundaryRadius - radius;
   const quadratic = 2 * a - alpha * delta;
   const discriminant = b ** 2 + quadratic * delta;
   if (discriminant <= 0) return Infinity;
-  const root = Math.sqrt(discriminant);
-  const u = b >= 0 ? (quadratic === 0 ? Infinity : (-b - root) / quadratic) : -delta / (-b + root);
+  const root = Math.sqrt(discriminant) * (outbound ? -1 : 1);
+  const u = (outbound ? b < 0 : b >= 0) ? (quadratic === 0 ? Infinity : (-b - root) / quadratic) : -delta / (-b + root);
   if (alpha > 0) {
     const k = Math.sqrt(alpha);
     let angle = 2 * Math.atan(k * u);
-    if (angle < 0) angle += 2 * Math.PI;
+    if (angle < 0 || (angle === 0 && outbound && b < 0)) angle += 2 * Math.PI;
     return universalTerms(angle / k, coefficients).time;
   }
   if (u < 0 || !Number.isFinite(u)) return Infinity;

@@ -94,7 +94,7 @@ export function computeAudioParams(snapshot, { warp = 1, inBuilder = false, mute
   const warpMuted = isWarpMuted(warp);
   const silenced = Boolean(muted || inBuilder || warpMuted || snapshot?.crashed);
   const altitude = snapshot?.telemetry?.altitude ?? 0;
-  const muffling = computeDensityMuffling(altitude);
+  const muffling = computeDensityMuffling(snapshot?.dominantBody === 'moon' ? Infinity : altitude);
   const engine = computeEngineAudio(snapshot, muffling.transmission);
   const aero = computeAeroAudio(snapshot);
 

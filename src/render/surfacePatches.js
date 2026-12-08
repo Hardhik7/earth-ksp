@@ -20,24 +20,24 @@ function point(face, u, v, radius) {
   return scale(p, radius / length(p));
 }
 
-function makeTile(face, u, v, size, level) {
-  return { face, u, v, size, level, anchor: point(face, u + size / 2, v + size / 2, EARTH_RADIUS) };
+function makeTile(face, u, v, size, level, radius) {
+  return { face, u, v, size, level, radius, anchor: point(face, u + size / 2, v + size / 2, radius) };
 }
 
 function patchGeometry(tile) {
-  const { face, u, v, size, anchor } = tile;
+  const { face, u, v, size, anchor, radius } = tile;
   const positions = [];
   const normals = [];
   const uvs = [];
   const indices = [];
   const centerU = Math.atan2(-anchor.z, anchor.x) / (2 * Math.PI) + 0.5;
-  const cellWidth = EARTH_RADIUS * size / GRID;
-  const skirt = Math.max(0.02, 2 * cellWidth ** 2 / EARTH_RADIUS);
+  const cellWidth = radius * size / GRID;
+  const skirt = Math.max(0.02, 2 * cellWidth ** 2 / radius);
 
   function vertex(i, j, depth) {
-    const p = point(face, u + size * i / GRID, v + size * j / GRID, EARTH_RADIUS);
-    const normal = scale(p, 1 / EARTH_RADIUS);
-    const offset = sub(scale(p, 1 - depth / EARTH_RADIUS), anchor);
+    const p = point(face, u + size * i / GRID, v + size * j / GRID, radius);
+    const normal = scale(p, 1 / radius);
+    const offset = sub(scale(p, 1 - depth / radius), anchor);
     const longitude = Math.hypot(normal.x, normal.z) < 1e-12
       ? centerU : Math.atan2(-normal.z, normal.x) / (2 * Math.PI) + 0.5;
     uvs.push(longitude + Math.round(centerU - longitude), Math.asin(normal.y) / Math.PI + 0.5);
@@ -76,21 +76,21 @@ function patchGeometry(tile) {
   return geometry;
 }
 
-export function createSurfacePatches(scene, material) {
-  const roots = faces.map(face => makeTile(face, -1, -1, 2, 0));
+export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
+  const roots = faces.map(face => makeTile(face, -1, -1, 2, 0, radius));
   let visible = new Set();
   const cache = new Set();
 
   function visit(tile, cameraPosition, cameraDirection, horizon, origin, next, angle) {
-    const reach = EARTH_RADIUS * tile.size / Math.SQRT2;
+    const reach = radius * tile.size / Math.SQRT2;
     if (dot(tile.anchor, cameraDirection) + reach < horizon) return;
     const distance = length(sub(tile.anchor, cameraPosition));
-    const threshold = EARTH_RADIUS * tile.size * (tile.split ? 2.5 : 2.15);
+    const threshold = radius * tile.size * (tile.split ? 2.5 : 2.15);
     tile.split = tile.level < 2 || (tile.level < MAX_LEVEL && distance < threshold);
     if (tile.split) {
       const half = tile.size / 2;
       tile.children ??= [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => (
-        makeTile(tile.face, tile.u + i * half, tile.v + j * half, half, tile.level + 1)
+        makeTile(tile.face, tile.u + i * half, tile.v + j * half, half, tile.level + 1, radius)
       ));
       for (const child of tile.children) visit(child, cameraPosition, cameraDirection, horizon, origin, next, angle);
       return;
@@ -108,9 +108,9 @@ export function createSurfacePatches(scene, material) {
   return (inertialCamera, origin, angle = 0) => {
     const cameraPosition = rotateEarth(inertialCamera, -angle);
     const next = new Set();
-    const radius = length(cameraPosition);
-    const cameraDirection = scale(cameraPosition, 1 / radius);
-    const horizon = EARTH_RADIUS ** 2 / radius;
+    const cameraDistance = length(cameraPosition);
+    const cameraDirection = scale(cameraPosition, 1 / cameraDistance);
+    const horizon = radius ** 2 / cameraDistance;
     for (const root of roots) visit(root, cameraPosition, cameraDirection, horizon, origin, next, angle);
     for (const tile of visible) {
       if (!next.has(tile)) {

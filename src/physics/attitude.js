@@ -5,7 +5,7 @@ import { add, cross, dot, length, rotate, scale, unit, vec } from './vectors.js'
 
 export const thrustAxis = Object.freeze(vec(0, 1, 0));
 export const velocityModeOf = state => state.velocityMode === 'auto'
-  ? (altitudeOf(state.position) > ORBIT_VELOCITY_ALTITUDE ? 'orbit' : 'surface') : state.velocityMode;
+  ? (altitudeOf(state.position, state.dominantBody) > ORBIT_VELOCITY_ALTITUDE ? 'orbit' : 'surface') : state.velocityMode;
 export const referenceVelocity = state => velocityModeOf(state) === 'orbit' ? state.velocity : surfaceVelocity(state);
 
 export function steeringRate(state, commands, dt) {

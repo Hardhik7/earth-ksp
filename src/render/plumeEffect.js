@@ -135,7 +135,7 @@ export function createPlumeEffect() {
     group.position.set(0, 0, 0);
     group.quaternion.set(x, y, z, w);
 
-    const altitude = state.telemetry?.altitude ?? altitudeOf(state.position);
+    const altitude = state.dominantBody === 'moon' ? Infinity : state.telemetry?.altitude ?? altitudeOf(state.position);
     const liquidThrust = state.liquidThrust ?? 0;
     const solidThrust = state.solidThrust ?? 0;
     const time = state.time ?? 0;

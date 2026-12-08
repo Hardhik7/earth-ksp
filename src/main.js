@@ -15,11 +15,12 @@ import { createNavball } from './ui/navball.js';
 import { createOrbitMap } from './ui/orbitMap.js';
 import { createEngineAudio } from './audio/engineAudio.js';
 import './ui/styles.css';
+import './ui/lunar.css';
 import './ui/instruments.css';
 import './ui/builder.css';
 import './ui/maneuver.css';
 
-const warpRates = [1, 2, 4, 10, 50, 100, 1000];
+const warpRates = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000];
 
 function start() {
   const viewport = document.getElementById('viewport');
@@ -27,7 +28,10 @@ function start() {
   const vab = document.getElementById('vab');
   let renderer;
   let vehicle = compileStack(presets[1].stack);
-  let orbitStart = new URLSearchParams(location.search).get('view') === 'orbit';
+  const view = new URLSearchParams(location.search).get('view');
+  let orbitStart = view === 'lunar-orbit' ? view : view === 'orbit';
+  const focuses = ['Rocket', 'Earth', 'Moon'];
+  let focusIndex = 0;
   let simulation;
 
   let mapView = false;
@@ -39,7 +43,10 @@ function start() {
 
   function setStart(nextOrbit) {
     orbitStart = nextOrbit;
-    simulation = createSimulation(orbitStart, vehicle);
+    // The shortcut loads the equipped lander on its own, ready for a descent burn.
+    const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)]) : vehicle;
+    simulation = createSimulation(orbitStart, stack);
+    focusIndex = 0;
     mapView = false;
     warp = achieved = 1;
     backlog = 0;
@@ -47,13 +54,24 @@ function start() {
     controls.reset();
     audio.reset();
     const height = stackHeight(simulation.snapshot().vehicle);
-    renderer.resetCamera(orbitStart, height);
+    renderer.resetCamera(orbitStart, nextOrbit === 'lunar-orbit' ? Math.max(16, height) : height);
+    hud.hideCameraToast();
   }
 
   const actions = {
+    inMap: () => mapView,
+    cycleFocus: () => { focusIndex = (focusIndex + 1) % focuses.length; },
+    cycleCameraMode: () => {
+      const mode = renderer?.cycleCameraMode?.();
+      if (mode) hud.showCameraMode(mode);
+    },
+    toggleLegs: () => command({ toggleLegs: true }),
     inBuilder: () => !vab.hidden || document.getElementById('mission-summary').open,
     reset: () => setStart(false),
-    toggleMap: () => { mapView = !mapView; },
+    toggleMap: () => {
+      mapView = !mapView;
+      if (mapView) hud.hideCameraToast();
+    },
     toggleMute: () => audio.setMuted(!audio.isMuted()),
     changeWarp: direction => {
       simulation.cancelBurnWarp();
@@ -99,7 +117,7 @@ function start() {
   }
   document.getElementById('open-vab').addEventListener('click', openVab);
   const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
-  if (orbitStart) openFlight(true);
+  if (orbitStart) openFlight(orbitStart);
   document.addEventListener('visibilitychange', () => {
     previous = null;
     if (document.hidden) audio.silence();
@@ -118,6 +136,7 @@ function start() {
       warp = 1;
     }
     warp = Math.min(warp, simulation.warpLimit(axes));
+    if (warp > 1 && warp <= RAILS_WARP_THRESHOLD && simulation.approachingEvent()) warp = 1;
     const deadline = performance.now() + 7;
     let simulated = 0;
     while (!document.hidden && performance.now() < deadline) {
@@ -127,7 +146,7 @@ function start() {
         const duration = simulation.advanceRails(PHYSICS_STEP * warp, axes);
         simulated += duration;
         backlog -= duration / warp;
-        if (armed && !simulation.burnWarpArmed) warp = 1;
+        if (simulation.warpInterrupted || (armed && !simulation.burnWarpArmed)) warp = 1;
         else if (duration < PHYSICS_STEP * warp - 1e-8) warp = RAILS_WARP_THRESHOLD;
         warp = Math.min(warp, simulation.warpLimit(axes));
       } else {
@@ -140,7 +159,7 @@ function start() {
     }
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
-    const map = mapFrame(snapshot, mapView);
+    const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
     renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1));
     mapHud(map, snapshot);

@@ -1,7 +1,7 @@
 ﻿const capturedKeys = new Set([
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
-  'KeyP', 'KeyM', 'KeyR', 'Comma', 'Period',
+  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period',
 ]);
 
 export function createControls(actions) {
@@ -9,6 +9,8 @@ export function createControls(actions) {
   let commands = {};
   window.addEventListener('keydown', event => {
     if (actions.inBuilder() || !capturedKeys.has(event.code) || event.altKey || event.metaKey) return;
+    if (event.code === 'Tab' && (!actions.inMap() || event.shiftKey)) return;
+    if (event.code === 'KeyV' && actions.inMap()) return;
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     pressed.add(event.code);
@@ -17,8 +19,11 @@ export function createControls(actions) {
     if (event.code === 'KeyX') commands.throttle = 0;
     if (event.code === 'Space') commands.stage = true;
     if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
+    if (event.code === 'Tab') actions.cycleFocus();
+    if (event.code === 'KeyG') commands.toggleLegs = true;
     if (event.code === 'KeyP') commands.armChutes = true;
     if (event.code === 'KeyM') actions.toggleMap();
+    if (event.code === 'KeyV') actions.cycleCameraMode?.();
     if (event.code === 'KeyR') actions.reset();
     if (event.code === 'Comma') actions.changeWarp(-1);
     if (event.code === 'Period') actions.changeWarp(1);

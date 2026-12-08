@@ -13,11 +13,13 @@ export function densityAt(altitude) {
 }
 
 export function dynamicPressure(state) {
+  if (state.dominantBody === 'moon') return 0;
   const relative = surfaceVelocity(state);
   return 0.5 * densityAt(altitudeOf(state.position)) * dot(relative, relative);
 }
 
 export function dragAcceleration(state, diameter, mass, extraDragArea = 0) {
+  if (state.dominantBody === 'moon') return { x: 0, y: 0, z: 0 };
   const relative = surfaceVelocity(state);
   const area = Math.PI * (diameter / 2) ** 2;
   return scale(relative, -0.5 * densityAt(altitudeOf(state.position)) * (0.25 * area + extraDragArea) * length(relative) / mass);

@@ -14,6 +14,9 @@
       <div id="map-layer" class="map-layer" hidden>
         <span id="map-ship" title="Active rocket"></span>
         <span id="map-ap" class="map-pin"></span>
+        <span id="map-moon" class="moon-label" hidden>Moon</span>
+        <span id="map-encounter" class="encounter-pin" hidden>Moon encounter</span>
+        <span id="node-encounter" class="encounter-pin planned" hidden>Planned encounter</span>
         <span id="map-pe" class="map-pin"></span>
       </div>
       <header class="top-bar">
@@ -26,6 +29,7 @@
             <button type="button" id="open-vab">VAB Lite</button>
             <button type="button" id="pad" aria-pressed="true">Launchpad</button>
             <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
+            <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
           </div>
           <button
@@ -46,9 +50,10 @@
           </button>
         </div>
       </header>
+      <div id="camera-toast" class="camera-toast panel" role="status" aria-live="polite" hidden>Camera: Horizon</div>
 
       <section class="telemetry panel" aria-labelledby="flight-status">
-        <div class="panel-heading"><span>Telemetry</span><span id="flight-status" class="status">On pad</span></div>
+        <div class="panel-heading"><span>Telemetry</span><span id="soi">SOI: EARTH</span><span id="flight-status" class="status">On pad</span></div>
         <div class="altitude">
           <span class="label">Altitude</span>
           <output><span id="altitude">2</span> <small id="altitude-unit">m</small></output>
@@ -64,6 +69,8 @@
           <div><dt title="Apoapsis">Ap</dt><dd id="apsis-ap">&mdash;</dd></div>
           <div><dt title="Periapsis">Pe</dt><dd id="apsis-pe">&mdash;</dd></div>
         </dl>
+        <div id="flight-encounter" class="encounter-data" hidden></div>
+        <button id="map-focus" class="map-focus" hidden>Focus: Rocket <kbd>Tab</kbd></button>
         <p id="node-hint" hidden>Click the orbit to place a node.</p>
       </section>
 
@@ -81,6 +88,7 @@
               <div><dt>Predicted Ap</dt><dd id="predicted-ap"></dd></div>
               <div><dt>Predicted Pe</dt><dd id="predicted-pe"></dd></div>
             </dl>
+            <div id="planned-encounter" class="encounter-data" hidden></div>
             <div class="node-actions"><button id="circularize">Circularize Here</button><button id="delete-node">Delete Node</button></div>
           </div>
         </details>
@@ -103,7 +111,8 @@
             <span>Ablator <output id="ablator"></output></span>
           </div>
           <button type="button" id="chute-control" title="For capsule recovery, stage away the service section after your deorbit burn, hold Retrograde, and arm the pack.">Arm chutes <kbd>P</kbd></button>
-          <div class="warp" role="group" aria-label="Time warp" title="Rails warp requires altitude above 140 km and throttle at 0%">
+          <button id="leg-control" type="button" hidden>Deploy legs <kbd>G</kbd></button>
+          <div class="warp" role="group" aria-label="Time warp" title="Coast above the atmosphere or lunar surface for rails warp">
             <button id="warp-down" type="button" aria-label="Decrease time warp">&minus;</button>
             <div><output id="warp-rate">1&times;</output> <span id="warp-mode">Physics</span></div>
             <button id="warp-up" type="button" aria-label="Increase time warp">+</button>
@@ -154,7 +163,8 @@
             <span><kbd>,</kbd><kbd>.</kbd> Warp</span>
             <span><kbd>T</kbd> SAS &middot; <kbd>P</kbd> Chute</span>
             <span><kbd>M</kbd> Map &middot; <kbd>R</kbd> Reset</span>
-            <span>Drag &middot; Scroll Camera</span>
+            <span><kbd>V</kbd> Camera &middot; <kbd>Tab</kbd> Focus</span>
+            <span><kbd>G</kbd> Legs &middot; Drag / Scroll</span>
           </div>
         </section>
         <aside class="bindings panel" aria-label="Flight controls bar">

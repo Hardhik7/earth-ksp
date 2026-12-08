@@ -1,5 +1,4 @@
 import { BufferGeometry, CanvasTexture, Float32BufferAttribute, Points, PointsMaterial } from 'three';
-import { vec } from '../physics/vectors.js';
 import { placeRelative } from './floatingOrigin.js';
 
 export function createStars(scene) {
@@ -26,7 +25,7 @@ export function createStars(scene) {
   for (let i = 0; i < 4200; i++) {
     const y = random() * 2 - 1;
     const angle = random() * Math.PI * 2;
-    const radius = 95_000_000;
+    const radius = 5_000_000_000;
     const side = radius * Math.sqrt(1 - y * y);
     positions.push(side * Math.cos(angle), radius * y, side * Math.sin(angle));
     const value = random() ** 2 * 0.76 + 0.24;
@@ -36,9 +35,8 @@ export function createStars(scene) {
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   const stars = new Points(geometry, material);
-  const anchor = vec();
   scene.add(stars);
-  return (origin, darkness) => {
+  return (origin, darkness, anchor) => {
     placeRelative(stars, anchor, origin);
     stars.visible = darkness > 0.015;
     material.opacity = darkness;

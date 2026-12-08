@@ -1,18 +1,53 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, LineBasicMaterial, LineSegments } from 'three';
-import { EARTH_RADIUS } from '../physics/constants.js';
-import { keplerArc } from '../physics/kepler.js';
+import { bodyRadius, moonAt } from '../physics/bodies.js';
+import { MOON_ORBIT_RADIUS, MOON_SOI } from '../physics/constants.js';
+import { predictEncounter } from '../physics/encounter.js';
+import { inboundCrossingTime, keplerArc, outboundCrossingTime } from '../physics/kepler.js';
 import { orbitalElements } from '../physics/orbit.js';
-import { length } from '../physics/vectors.js';
+import { add, length, vec } from '../physics/vectors.js';
 import { pickArc } from './mapPicking.js';
 import { createNodeMarker } from './nodeMarker.js';
 
-export function mapFrame(snapshot, active) {
-  const orbit = active ? orbitalElements(snapshot) : null;
+export function mapFrame(snapshot, active, focus = 'Rocket') {
+  const relative = snapshot.relative;
+  const moon = moonAt(snapshot.time);
+  const lunar = relative.dominantBody === 'moon';
+  const center = lunar ? moon.position : vec();
+  const radius = bodyRadius(relative.dominantBody);
+  const orbit = active ? orbitalElements(relative) : null;
   const node = active ? snapshot.maneuver : null;
-  const openRadius = Math.max(EARTH_RADIUS * 3, length(snapshot.position) * 1.16);
-  const extent = orbit?.bound ? orbit.apo : orbit ? openRadius : length(snapshot.position);
+  const encounter = active && predictEncounter(relative, snapshot.time);
+  const openRadius = Math.max(radius * 3, length(relative.position) * 1.16,
+    encounter || node?.encounter ? MOON_ORBIT_RADIUS * 1.5 : 0);
+  const pathExtent = orbit?.bound ? orbit.apo : orbit ? openRadius : length(relative.position);
   const predictedExtent = node?.predicted?.bound ? node.predicted.apo : node ? openRadius : 0;
-  return { active, orbit, node, openRadius, extent: Math.max(EARTH_RADIUS, extent, Math.min(predictedExtent, extent * 3)) };
+  const shipExtent = Math.max(radius, Math.min(Math.max(pathExtent, predictedExtent),
+    lunar ? MOON_SOI : MOON_ORBIT_RADIUS * 1.5));
+  const extent = focus === 'Earth' ? MOON_ORBIT_RADIUS * 1.14 : focus === 'Moon'
+    ? (lunar ? shipExtent : MOON_SOI * 1.15) : shipExtent;
+  const focusPosition = focus === 'Rocket' ? snapshot.position : focus === 'Moon' ? moon.position : vec();
+  return { active, orbit, node, openRadius, extent, encounter, relative, center, moon, focus, focusPosition };
+}
+
+// Trim the displayed patch at the same encounter epoch used by navigation.
+// Each visible sample retains its original Kepler flight time for picking.
+function mapArc(state, orbit, outer, center, limit) {
+  const arc = keplerArc(state, orbit.bound, outer);
+  if (state.dominantBody === 'moon') limit = Math.min(limit, outboundCrossingTime(state, MOON_SOI),
+    inboundCrossingTime(state, bodyRadius('moon')));
+  let end = 1;
+  if (arc(1).time > limit) {
+    let low = 0;
+    for (let i = 0; i < 45; i++) {
+      const mid = (low + end) / 2;
+      if (arc(mid).time > limit) end = mid;
+      else low = mid;
+    }
+  }
+  return fraction => {
+    const point = arc(fraction * end);
+    return { position: add(point.position, center), time: point.time };
+  };
 }
 
 function makeLine(scene, count, color, dashed) {
@@ -43,23 +78,20 @@ export function createTrajectory(scene) {
   const predicted = makeLine(scene, 192, 0xffbf75, true);
   const marker = createNodeMarker(scene);
   let arc, points, epoch, closed;
-  let cachedBurn, burnPoints;
 
   function draw(map, snapshot, markerScale) {
     const { orbit, node, openRadius } = map;
     const origin = snapshot.position;
     closed = orbit?.bound;
-    arc = orbit && keplerArc(snapshot, closed, openRadius);
+    arc = orbit && mapArc(map.relative, orbit, openRadius, map.center,
+      (map.encounter?.epoch ?? Infinity) - snapshot.time);
     points = arc && sample(arc, 385);
     epoch = snapshot.time;
     current(points, origin);
-    if (node?.postBurn !== cachedBurn) {
-      cachedBurn = node?.postBurn;
-      const radius = node && Math.max(EARTH_RADIUS * 3, length(node.position) * 1.16);
-      burnPoints = node?.predicted && sample(keplerArc(cachedBurn, node.predicted.bound, radius), 192);
-    }
-    predicted(burnPoints, origin);
-    marker(node, origin, markerScale);
+    const burnArc = node?.predicted && mapArc(node.postBurn, node.predicted, openRadius, map.center,
+      (node.encounter?.epoch ?? Infinity) - node.epoch);
+    predicted(burnArc && sample(burnArc, 192), origin);
+    marker(node && { position: add(map.center, node.position) }, origin, markerScale);
   }
 
   function pick(project, x, y) {

@@ -1,11 +1,13 @@
-import { EARTH_GM } from './constants.js';
+import { bodyGM } from './bodies.js';
+import { predictEncounter } from './encounter.js';
 import { propagateKepler } from './kepler.js';
 import { orbitalElements } from './orbit.js';
 import { add, cross, dot, length, scale, sub, unit, vec } from './vectors.js';
 
 const zeroAxes = { prograde: 0, normal: 0, radial: 0 };
 
-export function maneuverFrame({ position, velocity }) {
+export function maneuverFrame(state) {
+  const { position, velocity } = state.relative ?? state;
   const prograde = unit(velocity);
   const normal = unit(cross(position, velocity));
   return { prograde, normal, radial: cross(prograde, normal) };
@@ -16,19 +18,20 @@ export function nodeDeltaV(state, axes) {
   return add(add(scale(prograde, axes.prograde), scale(normal, axes.normal)), scale(radial, axes.radial));
 }
 
-export function circularizeAxes(state) {
+export function circularizeAxes(input) {
+  const state = input.relative ?? input;
   const frame = maneuverFrame(state);
   const tangent = cross(frame.normal, unit(state.position));
-  const circularVelocity = scale(tangent, Math.sqrt(EARTH_GM / length(state.position)));
+  const circularVelocity = scale(tangent, Math.sqrt(bodyGM(state.dominantBody) / length(state.position)));
   const delta = sub(circularVelocity, state.velocity);
   return { prograde: dot(delta, frame.prograde), normal: 0, radial: dot(delta, frame.radial) };
 }
 
 function plan(node, axes) {
   const delta = nodeDeltaV(node, axes);
-  const postBurn = { position: node.position, velocity: add(node.velocity, delta) };
+  const postBurn = { dominantBody: node.dominantBody, position: node.position, velocity: add(node.velocity, delta) };
   return { ...node, axes, delta, postBurn, predicted: orbitalElements(postBurn),
-    remaining: sub(delta, node.delivered) };
+    encounter: predictEncounter(postBurn, node.epoch), remaining: sub(delta, node.delivered) };
 }
 
 export function placeNode(state, epoch) {

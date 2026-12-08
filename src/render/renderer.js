@@ -3,6 +3,8 @@ import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 't
 import { EARTH_RADIUS } from '../physics/constants.js';
 import { computeSkyTransition } from './atmosphereMath.js';
 import { createCamera } from './camera.js';
+import { createMoon } from './moon.js';
+import { createLunarMap } from './lunarMap.js';
 import { createEarth } from './earth.js';
 import { createRocketView } from './rocketView.js';
 import { createStars } from './stars.js';
@@ -23,8 +25,10 @@ export function createRenderer(container, placeNode) {
   sun.position.set(1, 0.68, 0.32).normalize();
   const ambient = new AmbientLight(0xb8d7ff, 1.0);
   scene.add(ambient, sun);
-  const { camera, update, reset } = createCamera(canvas);
+  const { camera, update, reset, cycleMode } = createCamera(canvas);
   const earth = createEarth(scene, sun.position);
+  const moon = createMoon(scene, sun.position);
+  const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
   const stars = createStars(scene);
   const trajectory = createTrajectory(scene);
@@ -61,7 +65,9 @@ export function createRenderer(container, placeNode) {
     container.style.setProperty('--daylight', daylight.toFixed(3));
     ambient.intensity = 0.28 + 0.72 * daylight;
     earth(cameraPosition, snapshot.position, snapshot.time, sun.position);
-    stars(snapshot.position, starDarkness);
+    moon(cameraPosition, snapshot.position, map.moon);
+    lunarMap(map, snapshot.position);
+    stars(snapshot.position, starDarkness, cameraPosition);
     rocket(snapshot, sun.position, camera.position);
     origin = snapshot.position;
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
@@ -75,7 +81,7 @@ export function createRenderer(container, placeNode) {
     return { x: (projection.x + 1) * 50, y: (1 - projection.y) * 50 };
   }
 
-  return { draw, project, resetCamera: reset };
+  return { draw, project, resetCamera: reset, cycleCameraMode: cycleMode };
 }
 
 

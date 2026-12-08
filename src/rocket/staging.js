@@ -8,7 +8,7 @@ export function separate(state) {
   let stage = state.vehicle[i];
   // The recovery capsule mount releases the service section after the deorbit burn.
   if (i === state.vehicle.length - 1 && (stage.shield || stage.chutes) && stage.engine && stage.parts.some(p => p.type === 'pod')) {
-    const serviceTypes = ['engine', 'tank', 'booster'];
+    const serviceTypes = ['engine', 'tank', 'booster', 'legs'];
     const ids = service => stage.parts.filter(p => serviceTypes.includes(p.type) === service).map(p => p.id);
     const [service, capsule] = compileStack([ids(true), ids(false)]);
     state.vehicle = [...state.vehicle.slice(0, i), service, capsule];
@@ -22,6 +22,7 @@ export function separate(state) {
   if (i >= state.vehicle.length - 1) return;
   state.debris.push({
     stage: i,
+    dominantBody: state.dominantBody,
     position: state.position,
     velocity: state.velocity,
     attitude: state.attitude,

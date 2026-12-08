@@ -94,7 +94,7 @@ export function createManeuverEditor(command, warpToBurn) {
     put('burn-countdown', Number.isFinite(burn.start) ? countdown(burn.start - time) : '—');
     hold.disabled = burn.remaining < 1e-8 || snapshot.crashed;
     warp.disabled = !armed && (!railsAllowed || hold.disabled || burn.warpStop <= time);
-    warp.title = 'Coast above 140 km at zero throttle. Returns to 1× 45 seconds before burn start.';
+    warp.title = 'Coast outside the atmosphere at zero throttle. Returns to 1× 45 seconds before burn start.';
     put('warp-burn', armed ? 'Cancel warp' : 'Warp to Burn');
   };
 }

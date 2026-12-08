@@ -3,6 +3,9 @@
   { id: 'pod-heavy', type: 'pod', name: 'Heavy Capsule', dryMass: 3_600, diameter: 4, height: 3.7 },
   { id: 'orbital-pod', type: 'pod', name: 'Orbital Capsule', dryMass: 3030, diameter: 4, height: 3.7 },
   { id: 'shield', type: 'shield', name: 'Heatshield', dryMass: 180, ablator: 260, diameter: 4, height: 0.35 },
+  { id: 'legs', type: 'legs', name: 'Landing Legs', dryMass: 180, diameter: 2.5, height: 0 },
+  { id: 'booster-cluster', type: 'engine', name: 'Heavy Booster Cluster', dryMass: 6_000, thrust: 10_500_000, isp: 315, diameter: 5.2, height: 3.6 },
+  { id: 'lander-engine', type: 'engine', name: 'Lunar Descent Engine', dryMass: 300, thrust: 110_000, isp: 350, diameter: 2.2, height: 1.5 },
   { id: 'chutes', type: 'chutes', name: 'Parachute Pack', dryMass: 130, diameter: 1.5, height: 0.42 },
   { id: 'methalox-small', type: 'tank', name: 'Small Methalox Tank', dryMass: 640, capacity: 8_000, diameter: 2.5, height: 4.2 },
   { id: 'methalox-medium', type: 'tank', name: 'Medium Methalox Tank', dryMass: 4_250, capacity: 86_000, diameter: 3.8, height: 10 },
@@ -22,8 +25,8 @@ export const partGroups = [
   ['Command Pods', ['pod-small', 'pod-heavy', 'orbital-pod']],
   ['Fuel Tanks & Boosters', ['methalox-small', 'methalox-medium', 'methalox-large',
     'kerolox-small', 'kerolox-medium', 'kerolox-large', 'srb']],
-  ['Recovery', ['shield', 'chutes']],
-  ['Engines', ['sea-level', 'vacuum', 'trainer']],
+  ['Recovery', ['shield', 'chutes', 'legs']],
+  ['Engines', ['sea-level', 'booster-cluster', 'vacuum', 'trainer', 'lander-engine']],
   ['Decouplers & Fairings', ['decoupler', 'fairing']],
 ];
 
@@ -38,6 +41,12 @@ export const presets = [
   { name: 'Heavy Lifter + SRBs', detail: 'Twin solid boosters', stack: [
     ['sea-level', 'kerolox-large', 'srb', 'decoupler'],
     ['vacuum', 'methalox-medium', 'shield', 'orbital-pod', 'chutes', 'fairing'],
+  ] },
+  { name: 'Lunar Mission', detail: 'Earth departure / lunar lander', stack: [
+    ['booster-cluster', 'methalox-large', 'methalox-large', 'methalox-large', 'methalox-large', 'srb', 'decoupler'],
+    ['sea-level', 'methalox-large', 'decoupler'],
+    ['vacuum', 'methalox-medium', 'decoupler'],
+    ['lander-engine', 'methalox-small', 'legs', 'shield', 'pod-small', 'chutes'],
   ] },
 ];
 
@@ -58,7 +67,7 @@ export function compileStack(stack) {
     const chutes = pack && { ...pack, recoveryMass };
     const diameter = Math.max(1, ...parts.filter(part => part.type !== 'booster').map(part => part.diameter));
     return {
-      parts, engine, booster, shield: find('shield'), chutes, decoupler: find('decoupler'), diameter,
+      parts, engine, booster, legs: find('legs'), shield: find('shield'), chutes, decoupler: find('decoupler'), diameter,
       dragArea: Math.hypot(diameter, booster ? Math.SQRT2 * booster.diameter : 0),
       tank: { capacity: tanks.reduce((sum, part) => sum + part.capacity, 0) },
       height: parts.filter(part => part.type !== 'booster').reduce((sum, part) => sum + part.height, 0),

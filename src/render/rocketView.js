@@ -77,6 +77,21 @@ function stageView(stage, stageAbove) {
       height += part.height;
     }
   }
+  if (stage.legs) {
+    group.userData.legs = Array.from({ length: 4 }, (_, i) => {
+      const mount = new Group();
+      mount.rotation.y = i * Math.PI / 2 + Math.PI / 4;
+      group.add(mount);
+      const hinge = new Group();
+      const reach = Math.max(2, stage.diameter * 0.67);
+      hinge.position.set(stage.legs.diameter / 2, reach * 0.8 + 0.1, 0);
+      mount.add(hinge);
+      cylinder(hinge, 0.085, 0.07, reach, -reach / 2, steel);
+      cylinder(hinge, 0.23, 0.33, 0.16, -reach, graphite);
+      hinge.rotation.z = 2.95;
+      return hinge;
+    });
+  }
   if (stage.booster) {
     const { height: h, diameter } = stage.booster;
     const r = diameter / 2;
@@ -95,10 +110,11 @@ export function createStackView(vehicle) {
   const group = new Group();
   const views = vehicle.map((stage, i) => stageView(stage, vehicle[i + 1]));
   group.add(...views);
-  function stack(activeStage = 0) {
+  function stack(activeStage = 0, deployed = false) {
     let height = 0;
     views.forEach((view, i) => {
       view.visible = i >= activeStage;
+      for (const hinge of view.userData.legs ?? []) hinge.rotation.z = deployed ? Math.acos(0.8) : 2.95;
       view.position.y = height;
       if (view.visible) height += vehicle[i].height;
     });
@@ -136,7 +152,7 @@ export function createRocketView(scene) {
     }
     rocket.group.position.set(0, 0, 0);
     attitude(rocket.group, state.attitude);
-    rocket.stack(state.activeStage);
+    rocket.stack(state.activeStage, state.legsDeployed);
     canopy.update(state);
     plume.update(state, vehicle[state.activeStage]);
     smoke.update(state, sunDirection, cameraPosition);
