@@ -1,6 +1,6 @@
-import { DoubleSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { DoubleSide, Mesh, ShaderMaterial, SphereGeometry, Vector2, Vector3 } from 'three';
 import { vec } from '../physics/vectors.js';
-import { CLOUD_RADIUS, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
+import { CLOUD_RADIUS, CLOUD_RADIUS_NORM, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
 import { placeRelative } from './floatingOrigin.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { CLOUDS_FRAGMENT_SHADER, CLOUDS_VERTEX_SHADER } from './shaders/clouds.glsl.js';
@@ -24,8 +24,10 @@ export function createClouds(scene, sunDirection) {
       uCameraUp: { value: new Vector3(1, 0, 0) },
       uCamAltNorm: { value: 0 },
       uCEarth: { value: 0 },
+      uCCloud: { value: -0.00424 },
       uCAtmo: { value: -0.05 },
       uCameraAltitude: { value: 0 },
+      uCloudRot: { value: new Vector2(1, 0) },
       uTime: { value: 0 },
     },
     vertexShader: CLOUDS_VERTEX_SHADER,
@@ -47,21 +49,27 @@ export function createClouds(scene, sunDirection) {
     },
   });
 
-  const geometry = new SphereGeometry(CLOUD_RADIUS, 128, 96);
+  const geometry = new SphereGeometry(CLOUD_RADIUS, 160, 120);
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   scene.add(mesh);
 
   function update(metrics, origin, angle, time, sunDir) {
+    const cloudAngle = angle + time * CLOUD_SUPER_ROTATION;
+    const rNorm = 1 + metrics.altNorm;
+    const cCloud = metrics.cCloud ?? (rNorm - CLOUD_RADIUS_NORM) * (rNorm + CLOUD_RADIUS_NORM);
+
     placeRelative(mesh, EARTH_CENTER, origin);
-    mesh.rotation.y = angle + time * CLOUD_SUPER_ROTATION;
+    mesh.rotation.y = cloudAngle;
     if (sunDir) material.uniforms.uSunDirection.value.copy(sunDir).normalize();
     material.uniforms.uCameraUp.value.set(metrics.up.x, metrics.up.y, metrics.up.z);
     material.uniforms.uCamAltNorm.value = metrics.altNorm;
     material.uniforms.uCEarth.value = metrics.cEarth;
+    material.uniforms.uCCloud.value = cCloud;
     material.uniforms.uCAtmo.value = metrics.cAtmo;
     material.uniforms.uCameraAltitude.value = metrics.altitude;
+    material.uniforms.uCloudRot.value.set(Math.cos(cloudAngle), Math.sin(cloudAngle));
     material.uniforms.uTime.value = time;
   }
 

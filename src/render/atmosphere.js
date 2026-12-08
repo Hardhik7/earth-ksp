@@ -31,7 +31,7 @@ export function createAtmosphere(scene, sunDirection) {
     blending: AdditiveBlending,
   });
 
-  const geometry = new SphereGeometry(ATMO_RADIUS, 96, 64);
+  const geometry = new SphereGeometry(ATMO_RADIUS, 160, 120);
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;

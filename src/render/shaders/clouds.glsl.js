@@ -1,3 +1,4 @@
+import { CLOUD_RADIUS_NORM } from '../atmosphereMath.js';
 import { SCATTERING_GLSL } from './scattering.glsl.js';
 
 export const CLOUDS_VERTEX_SHADER = /* glsl */ `
@@ -5,14 +6,10 @@ export const CLOUDS_VERTEX_SHADER = /* glsl */ `
 #include <logdepthbuf_pars_vertex>
 
 varying vec2 vUv;
-varying vec3 vWorldNormal;
-varying vec3 vLocalDir;
 varying vec3 vToFragment;
 
 void main() {
   vUv = uv;
-  vLocalDir = normalize(position);
-  vWorldNormal = normalize(mat3(modelMatrix) * normalize(position));
 
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
   vToFragment = worldPosition.xyz - cameraPosition;
@@ -34,16 +31,23 @@ uniform vec3 uSunDirection;
 uniform vec3 uCameraUp;
 uniform float uCamAltNorm;
 uniform float uCEarth;
+uniform float uCCloud;
 uniform float uCAtmo;
 uniform float uCameraAltitude;
+uniform vec2 uCloudRot;
 uniform float uTime;
 
 varying vec2 vUv;
-varying vec3 vWorldNormal;
-varying vec3 vLocalDir;
 varying vec3 vToFragment;
 
 ${SCATTERING_GLSL}
+
+const float R_CLOUD_NORM = ${CLOUD_RADIUS_NORM.toFixed(8)};
+const mat3 CLOUD_OCTAVE_ROT = mat3(
+   0.80,  0.60,  0.00,
+  -0.48,  0.64,  0.60,
+   0.36, -0.48,  0.80
+);
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -54,7 +58,7 @@ float hash31(vec3 p) {
 float noise3(vec3 x) {
   vec3 i = floor(x);
   vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(
     mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
         mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
@@ -69,7 +73,7 @@ float fbmClouds(vec3 p) {
   float amp = 0.52;
   for (int i = 0; i < 4; i++) {
     value += amp * noise3(p);
-    p = p * 2.07 + vec3(13.7, -7.3, 5.1);
+    p = (CLOUD_OCTAVE_ROT * p) * 2.07 + vec3(13.7, -7.3, 5.1);
     amp *= 0.50;
   }
   return value;
@@ -78,7 +82,7 @@ float fbmClouds(vec3 p) {
 float cloudDensity(vec3 dir, float drift) {
   vec3 windPos = vec3(dir.x * 1.15, dir.y * 1.65, dir.z * 1.15) * 4.6;
   float swirlA = noise3(windPos * 0.85 + vec3(drift * 0.15, 0.0, -drift * 0.10));
-  float swirlB = noise3(windPos * 1.40 + vec3(-drift * 0.12, 3.1, drift * 0.18));
+  float swirlB = noise3((CLOUD_OCTAVE_ROT * windPos) * 1.40 + vec3(-drift * 0.12, 3.1, drift * 0.18));
   vec3 warp = vec3(swirlA - 0.5, (swirlB - 0.5) * 0.55, swirlB - swirlA) * 1.35;
 
   float base = fbmClouds(windPos + warp + vec3(drift * 0.08, 0.0, drift * 0.04));
@@ -90,15 +94,41 @@ float cloudDensity(vec3 dir, float drift) {
 }
 
 void main() {
-  vec3 N = normalize(vWorldNormal);
   vec3 sunDir = normalize(uSunDirection);
-  float distMeters = length(vToFragment);
-  vec3 rd = vToFragment / max(distMeters, 1e-4);
+  vec3 rd = normalize(vToFragment);
 
   // Fade smoothly while passing through the 13.5 km deck and suppress grazing horizon stacking
   float deckDist = abs(uCameraAltitude - 13500.0);
   float deckFade = smoothstep(1800.0, 6500.0, deckDist);
   if (deckFade < 0.01) discard;
+
+  // Analytical ray-sphere intersection on the true cloud sphere eliminates chord-sagitta grid
+  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
+  float b = dot(ro, rd);
+  vec3 dPerp = ro - rd * b;
+  float discCloud = uCamAltNorm < 1.0
+    ? (b * b - uCCloud)
+    : (R_CLOUD_NORM * R_CLOUD_NORM - dot(dPerp, dPerp));
+
+  float tHitCloud;
+  if (uCCloud > 0.0) {
+    if (b >= 0.0) discard;
+    tHitCloud = discCloud > 0.0
+      ? (uCCloud / max(1e-7, -b + sqrt(discCloud)))
+      : (-b);
+  } else {
+    float sqCloud = sqrt(max(0.0, discCloud));
+    tHitCloud = b > 0.0
+      ? ((-uCCloud) / max(1e-7, b + sqCloud))
+      : (-b + sqCloud);
+  }
+
+  vec3 N = normalize(ro + rd * tHitCloud);
+  vec3 dir = normalize(vec3(
+    uCloudRot.x * N.x - uCloudRot.y * N.z,
+    N.y,
+    uCloudRot.y * N.x + uCloudRot.x * N.z
+  ));
 
   float ndotv = abs(dot(N, -rd));
   float fromBelow = 1.0 - smoothstep(10000.0, 18000.0, uCameraAltitude);
@@ -108,7 +138,6 @@ void main() {
   if (horizonFade < 0.005) discard;
 
   float drift = uTime * 0.008;
-  vec3 dir = normalize(vLocalDir);
   float procDensity = cloudDensity(dir, drift);
   float density = procDensity;
   if (uHasCloudMap > 0.5) {
@@ -122,7 +151,7 @@ void main() {
 
   float ndotl = dot(N, sunDir);
   float sunVis = 1.0;
-  vec3 sunOd = sunOpticalDepth(N * 1.0021, 0.0021, sunDir, 0.0, sunVis);
+  vec3 sunOd = sunOpticalDepth(N * R_CLOUD_NORM, R_CLOUD_NORM - 1.0, sunDir, 0.0, sunVis);
   vec3 sunTrans = exp(-(BETA_R * sunOd.x + BETA_M * 0.70 * sunOd.y + BETA_OZONE * sunOd.z));
   float wrapDiff = smoothstep(-0.14, 0.30, ndotl);
   vec3 sunsetWarm = mix(vec3(1.22, 0.44, 0.18), vec3(1.0, 0.98, 0.96), smoothstep(-0.04, 0.28, ndotl));

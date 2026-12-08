@@ -12,8 +12,8 @@ function noise(x, y) {
   const iy = Math.floor(y);
   const fx = x - ix;
   const fy = y - iy;
-  const u = fx * fx * (3 - 2 * fx);
-  const v = fy * fy * (3 - 2 * fy);
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
   return (
     (randomField(ix, iy) * (1 - u) + randomField(ix + 1, iy) * u) * (1 - v) +
     (randomField(ix, iy + 1) * (1 - u) + randomField(ix + 1, iy + 1) * u) * v
@@ -46,8 +46,8 @@ export function terrainTexture() {
     for (let x = 0; x < width; x++) {
       const longitude = x * 360 / width - 180;
       const broad = noise(x / 78, y / 68);
-      const detail = noise(x / 17, y / 13);
-      const grain = noise(x / 3, y / 3);
+      const detail = noise((x * 0.8 + y * 0.6) / 17, (-x * 0.6 + y * 0.8) / 13);
+      const grain = noise((x * 0.6 - y * 0.8) / 3, (x * 0.8 + y * 0.6) / 3);
       const sx = Math.round(x + (detail - 0.5) * 11 + (grain - 0.5) * 3);
       const sy = Math.max(0, Math.min(height - 1, Math.round(y + (broad - 0.5) * 13)));
       const land = mask[(sy * width + (sx + width) % width) * 4 + 3] > 100;

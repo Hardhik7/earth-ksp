@@ -40,6 +40,7 @@ export function computeCameraMetrics(cameraPosition) {
       z: cameraPosition.z / safeRadius,
     },
     cEarth: altNorm * (2 + altNorm),
+    cCloud: (rNorm - CLOUD_RADIUS_NORM) * (rNorm + CLOUD_RADIUS_NORM),
     cAtmo: (rNorm - ATMO_RADIUS_NORM) * (rNorm + ATMO_RADIUS_NORM),
   };
 }

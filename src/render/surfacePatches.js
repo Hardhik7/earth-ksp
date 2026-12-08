@@ -4,7 +4,7 @@ import { rotateEarth } from '../physics/earthFrame.js';
 import { add, dot, length, scale, sub, vec } from '../physics/vectors.js';
 import { placeRelative } from './floatingOrigin.js';
 
-const GRID = 12;
+const GRID = 16;
 const MAX_LEVEL = 16;
 const faces = [
   [vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1)],
@@ -85,7 +85,7 @@ export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
     const reach = radius * tile.size / Math.SQRT2;
     if (dot(tile.anchor, cameraDirection) + reach < horizon) return;
     const distance = length(sub(tile.anchor, cameraPosition));
-    const threshold = radius * tile.size * (tile.split ? 2.5 : 2.15);
+    const threshold = radius * tile.size * (tile.split ? 2.65 : 2.3);
     tile.split = tile.level < 2 || (tile.level < MAX_LEVEL && distance < threshold);
     if (tile.split) {
       const half = tile.size / 2;

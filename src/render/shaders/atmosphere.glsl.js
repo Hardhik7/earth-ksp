@@ -38,18 +38,25 @@ void main() {
   vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
 
   float b = dot(ro, rd);
-  float discAtmo = b * b - uCAtmo;
+  vec3 dPerp = ro - rd * b;
+  float discAtmo = uCamAltNorm < 1.0
+    ? (b * b - uCAtmo)
+    : (R_ATMO_NORM * R_ATMO_NORM - dot(dPerp, dPerp));
   if (discAtmo <= 0.0) discard;
 
   float sqAtmo = sqrt(discAtmo);
-  float tNear = max(0.0, -b - sqAtmo);
-  float tFar = -b + sqAtmo;
+  float tNear = (uCAtmo > 0.0 && b < 0.0)
+    ? (uCAtmo / max(1e-7, -b + sqAtmo))
+    : max(0.0, -b - sqAtmo);
+  float tFar = (uCAtmo < 0.0 && b > 0.0)
+    ? ((-uCAtmo) / max(1e-7, b + sqAtmo))
+    : (-b + sqAtmo);
   if (tFar <= tNear) discard;
 
-  // Cancellation-free clamp against Earth's sphere intersection when looking downward
-  float discEarth = b * b - uCEarth;
+  // Cancellation-free clamp against Earth's true sphere intersection when looking downward
+  float discEarth = uCamAltNorm < 1.0 ? (b * b - uCEarth) : (1.0 - dot(dPerp, dPerp));
   if (discEarth > 0.0 && b < 0.0) {
-    float tHitEarth = uCEarth / max(1e-6, -b + sqrt(discEarth));
+    float tHitEarth = uCEarth / max(1e-7, -b + sqrt(discEarth));
     tFar = min(tFar, tHitEarth);
   }
   if (tFar <= tNear + 1e-6) discard;
@@ -57,7 +64,7 @@ void main() {
   // Expand mesospheric limb visibility only from orbit while keeping 0-100 km ascent physically pure
   float upDot = dot(rd, uCameraUp);
   float orbitalWeight = smoothstep(70000.0, 220000.0, uCameraAltitude);
-  float rayMinRadSqM1 = b < 0.0 ? max(0.0, uCEarth - b * b) : uCEarth;
+  float rayMinRadSqM1 = b < 0.0 ? max(0.0, -discEarth) : uCEarth;
   float limbProximity = exp(-rayMinRadSqM1 * 20.0) * smoothstep(0.05, -0.05, upDot);
   float limbWeight = orbitalWeight * limbProximity;
 

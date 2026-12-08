@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector3 } from 'three';
+import { Color, ShaderMaterial, Vector2, Vector3 } from 'three';
 import { earthAngle } from '../physics/earthFrame.js';
 import { createAtmosphere } from './atmosphere.js';
 import { computeCameraMetrics, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
@@ -34,6 +34,7 @@ export function createEarth(scene, sunDirection) {
       uCEarth: { value: 0 },
       uCAtmo: { value: -0.05 },
       uCameraAltitude: { value: 0 },
+      uEarthRot: { value: new Vector2(1, 0) },
       uTime: { value: 0 },
     },
     vertexShader: EARTH_VERTEX_SHADER,
@@ -86,6 +87,7 @@ export function createEarth(scene, sunDirection) {
     material.uniforms.uCEarth.value = metrics.cEarth;
     material.uniforms.uCAtmo.value = metrics.cAtmo;
     material.uniforms.uCameraAltitude.value = metrics.altitude;
+    material.uniforms.uEarthRot.value.set(Math.cos(angle), Math.sin(angle));
     material.uniforms.uTime.value = time;
 
     surface(cameraPosition, origin, angle);

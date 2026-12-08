@@ -6,12 +6,10 @@ export const EARTH_VERTEX_SHADER = /* glsl */ `
 
 varying vec2 vUv;
 varying vec3 vWorldNormal;
-varying vec3 vLocalNormal;
 varying vec3 vToFragment;
 
 void main() {
   vUv = uv;
-  vLocalNormal = normalize(normal);
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
 
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
@@ -39,14 +37,20 @@ uniform float uCamAltNorm;
 uniform float uCEarth;
 uniform float uCAtmo;
 uniform float uCameraAltitude;
+uniform vec2 uEarthRot;
 uniform float uTime;
 
 varying vec2 vUv;
 varying vec3 vWorldNormal;
-varying vec3 vLocalNormal;
 varying vec3 vToFragment;
 
 ${SCATTERING_GLSL}
+
+const mat3 OCTAVE_ROT = mat3(
+   0.80,  0.60,  0.00,
+  -0.48,  0.64,  0.60,
+   0.36, -0.48,  0.80
+);
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -57,7 +61,7 @@ float hash31(vec3 p) {
 float noise3(vec3 x) {
   vec3 i = floor(x);
   vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(
     mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
         mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
@@ -72,15 +76,36 @@ float detectOcean(vec3 col) {
 }
 
 void main() {
-  vec3 N = normalize(vWorldNormal);
-  vec3 localN = normalize(vLocalNormal);
   vec3 sunDir = normalize(uSunDirection);
-  float distMeters = length(vToFragment);
-  vec3 rd = vToFragment / max(distMeters, 1e-4);
+  float meshDistMeters = length(vToFragment);
+  vec3 rd = vToFragment / max(meshDistMeters, 1e-4);
   vec3 V = -rd;
 
+  // Analytical ray-sphere intersection on the true Earth sphere eliminates chord-sagitta grid
+  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
+  float b = dot(ro, rd);
+  vec3 dPerp = ro - rd * b;
+  float discEarth = uCamAltNorm < 1.0 ? (b * b - uCEarth) : (1.0 - dot(dPerp, dPerp));
+  float meshDistNorm = meshDistMeters / 6371000.0;
+  bool useAnalytic = (b < 0.0 && uCEarth > 1e-8);
+  float tHitEarth = meshDistNorm;
+  if (useAnalytic) {
+    tHitEarth = discEarth > 0.0
+      ? (uCEarth / max(1e-7, -b + sqrt(discEarth)))
+      : (-b);
+  }
+  float distMeters = tHitEarth * 6371000.0;
+  vec3 N = useAnalytic ? normalize(ro + rd * tHitEarth) : normalize(vWorldNormal);
+  vec3 localN = normalize(vec3(
+    uEarthRot.x * N.x - uEarthRot.y * N.z,
+    N.y,
+    uEarthRot.y * N.x + uEarthRot.x * N.z
+  ));
+
   vec3 albedo = texture2D(uTerrainMap, vUv).rgb;
-  float oceanMask = uHasSpecularMap > 0.5 ? texture2D(uSpecularMap, vUv).r : detectOcean(albedo);
+  float oceanMask = uHasSpecularMap > 0.5
+    ? smoothstep(0.15, 0.85, texture2D(uSpecularMap, vUv).r)
+    : detectOcean(albedo);
   float iceMask = smoothstep(0.32, 0.55, albedo.r) * smoothstep(0.35, 0.62, albedo.b);
   float landMask = clamp(1.0 - oceanMask, 0.0, 1.0);
 
@@ -89,14 +114,16 @@ void main() {
   vec3 oceanAlbedo = deepOceanFloor + albedo * vec3(0.95, 1.35, 1.85);
   albedo = mix(albedo, oceanAlbedo, oceanMask * 0.85);
 
-  // Crisp close-range procedural micro-detail so low-altitude terrain stays sharp
+  // Crisp close-range procedural micro-detail with rotated octaves (grid-free on land & ocean)
   float nearDetail = 1.0 - smoothstep(1800.0, 75000.0, distMeters);
   if (nearDetail > 0.01) {
     float ultraClose = 1.0 - smoothstep(450.0, 9500.0, distMeters);
-    float grain = noise3(localN * 18000.0) * 0.55 + noise3(localN * 72000.0) * 0.45;
-    float micro = noise3(localN * 190000.0);
+    vec3 rotN1 = OCTAVE_ROT * localN;
+    vec3 rotN2 = OCTAVE_ROT * rotN1;
+    float grain = noise3(localN * 18000.0) * 0.55 + noise3(rotN1 * 72000.0) * 0.45;
+    float micro = noise3(rotN2 * 190000.0);
     float detailSignal = mix(grain, grain * 0.55 + micro * 0.45, ultraClose);
-    albedo *= mix(1.0, 0.80 + 0.40 * detailSignal, nearDetail * (0.55 + 0.45 * landMask));
+    albedo *= mix(1.0, 0.80 + 0.40 * detailSignal, nearDetail * (0.15 + 0.85 * landMask));
   }
 
   // Sun irradiance with warm atmospheric sunset attenuation across the terminator
@@ -144,10 +171,11 @@ void main() {
       float lat = abs(localN.y);
       float latWeight = smoothstep(0.84, 0.20, lat);
       float desertPenalty = 1.0 - 0.70 * smoothstep(0.20, 0.36, albedo.r - albedo.b);
+      vec3 r1 = OCTAVE_ROT * localN;
       float region = noise3(localN * 14.0);
-      float metro = noise3(localN * 64.0);
+      float metro = noise3(r1 * 64.0);
       float cluster = noise3(localN * 195.0);
-      float grid = noise3(localN * 520.0);
+      float grid = noise3(r1 * 520.0);
 
       float density = smoothstep(0.44, 0.80, region + coastal * 0.28)
                     * smoothstep(0.48, 0.82, metro + coastal * 0.22)
@@ -159,15 +187,19 @@ void main() {
     }
   }
 
-  // Calibrated Rayleigh aerial perspective matched continuously to the atmosphere shell at the horizon
-  vec3 ro = uCameraUp * (1.0 + uCamAltNorm);
-  float b = dot(ro, rd);
-  float discAtmo = b * b - uCAtmo;
+  // Calibrated Rayleigh aerial perspective matched analytically to the atmosphere shell at the horizon
+  float discAtmo = uCamAltNorm < 1.0
+    ? (b * b - uCAtmo)
+    : (R_ATMO_NORM * R_ATMO_NORM - dot(dPerp, dPerp));
   if (discAtmo > 0.0) {
     float sq = sqrt(discAtmo);
-    float tNear = max(0.0, -b - sq);
-    float tFrag = distMeters / 6371000.0;
-    float tFar = min(-b + sq, tFrag);
+    float tNear = (uCAtmo > 0.0 && b < 0.0)
+      ? (uCAtmo / max(1e-7, -b + sq))
+      : max(0.0, -b - sq);
+    float tAtmoFar = (uCAtmo < 0.0 && b > 0.0)
+      ? ((-uCAtmo) / max(1e-7, b + sq))
+      : (-b + sq);
+    float tFar = min(tAtmoFar, tHitEarth);
     if (tFar > tNear + 1e-6) {
       float grazing = pow(1.0 - ndotv, 2.6);
       float orbitalWeight = smoothstep(70000.0, 220000.0, uCameraAltitude);
