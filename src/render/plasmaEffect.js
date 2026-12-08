@@ -1,14 +1,16 @@
 import {
-  BufferAttribute, BufferGeometry, CylinderGeometry,
-  DoubleSide, FrontSide, Group, Mesh, NormalBlending,
-  Quaternion, ShaderMaterial, Vector3,
+  AdditiveBlending, Color, DoubleSide, FrontSide, Group, Mesh, PointLight, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
 import { computeHeatingIntensity, dynamicPressure } from '../physics/atmosphere.js';
 import { surfaceVelocity } from '../physics/earthFrame.js';
-import { length, rotate, unit } from '../physics/vectors.js';
+import { length, rotate, unit, vec } from '../physics/vectors.js';
+import { createBowCapGeometry, createWakeGeometry, stageHeatingShell } from './plasmaGeometry.js';
+import { createPlasmaSparks } from './plasmaSparks.js';
 import { PLASMA_FRAGMENT_SHADER, PLASMA_VERTEX_SHADER } from './shaders/plasma.glsl.js';
 
 const UP = new Vector3(0, 1, 0);
+const LIGHT_COOL = new Color(0xff5214);
+const LIGHT_HOT = new Color(0xffa458);
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const smoothstep = (e0, e1, x) => {
   const t = clamp01((x - e0) / (e1 - e0));
@@ -17,101 +19,12 @@ const smoothstep = (e0, e1, x) => {
 
 export { computeHeatingIntensity };
 
-function createBowShockGeometry(radialSegments = 36, axialSegments = 24) {
-  const rings = [
-    { y: 0.05, r: 0, t: 0 },
-    ...Array.from({ length: axialSegments + 1 }, (_, j) => {
-      const t = j / axialSegments;
-      return { y: -t, r: 0.28 + 0.72 * Math.pow(t, 0.42), t };
-    }),
-  ];
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  const cols = radialSegments + 1;
-  for (const ring of rings) {
-    for (let i = 0; i <= radialSegments; i++) {
-      const u = i / radialSegments;
-      const a = u * Math.PI * 2;
-      positions.push(Math.cos(a) * ring.r, ring.y, Math.sin(a) * ring.r);
-      uvs.push(u, ring.t);
-    }
-  }
-  for (let j = 0; j < rings.length - 1; j++) {
-    for (let i = 0; i < radialSegments; i++) {
-      const a = j * cols + i;
-      const b = a + 1;
-      const c = a + cols;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function layoutParts(stage) {
-  if (stage.parts) return stage.parts;
-  const upper = !stage.decoupler;
-  return [
-    { id: upper ? 'vacuum' : 'sea-level', type: 'engine', height: 2.6 },
-    { id: 'kerolox-large', type: 'tank', height: stage.height - (upper ? 9.6 : 3.15) },
-    upper ? { type: 'pod', height: 7 } : { type: 'decoupler', height: 0.55 },
-  ].map(part => ({ ...part, diameter: stage.diameter }));
-}
-
-function addShell(group, top, bottom, height, y, material, x = 0) {
-  const mesh = new Mesh(new CylinderGeometry(top, bottom, height, 28, 1, true), material);
-  mesh.position.set(x, y, 0);
-  mesh.renderOrder = 3.5;
-  group.add(mesh);
-}
-
-function stageHeatingShell(stage, stageAbove, material) {
-  const group = new Group();
-  const parts = layoutParts(stage);
-  let y = 0;
-  for (const type of ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler']) {
-    for (const part of parts.filter(item => item.type === type)) {
-      const pad = 0.04;
-      const r = (type === 'decoupler'
-        ? Math.min(stage.diameter, stageAbove?.diameter ?? stage.diameter)
-        : type === 'nose'
-          ? Math.min(stage.diameter, parts.find(item => item.type === 'pod')?.diameter ?? stage.diameter) * 0.45
-          : part.diameter) / 2;
-      if (type === 'nose') addShell(group, 0.08, r * 1.03 + pad, part.height * 1.02, y + part.height * 0.5, material);
-      else if (type === 'pod') {
-        addShell(group, r * 0.51 + pad, r * 1.03 + pad, part.height * 0.80, y + part.height * 0.44, material);
-        addShell(group, r * 0.38 + pad, r * 0.51 + pad, part.height * 0.20, y + part.height * 0.91, material);
-      } else if (['tank', 'decoupler', 'shield', 'chutes'].includes(type)) {
-        addShell(group, r * 1.025 + pad, r * 1.025 + pad, part.height, y + part.height * 0.5, material);
-      } else if (type === 'engine') {
-        addShell(group, r * 0.78 + pad, r * 0.88 + pad, part.height * 0.68, y + part.height * 0.35, material);
-      }
-      y += part.height;
-    }
-  }
-  if (stage.booster) {
-    const { height: h, diameter } = stage.booster;
-    const r = diameter / 2;
-    const offset = stage.diameter / 2 + diameter * 0.43;
-    for (const x of [-offset, offset]) {
-      addShell(group, 0.06, r * 1.04 + 0.03, h * 0.16, h * 0.92, material, x);
-      addShell(group, r * 1.03 + 0.03, r * 1.03 + 0.03, h * 0.76, h * 0.48, material, x);
-    }
-  }
-  return group;
-}
-
 function makeMaterial(mode, side) {
   return new ShaderMaterial({
     uniforms: {
       uFlowDirWorld: { value: new Vector3(0, 1, 0) },
       uIntensity: { value: 0 },
+      uOrbital: { value: 0 },
       uMode: { value: mode },
       uTime: { value: 0 },
     },
@@ -120,24 +33,55 @@ function makeMaterial(mode, side) {
     transparent: true,
     depthTest: true,
     depthWrite: false,
-    blending: NormalBlending,
+    blending: AdditiveBlending,
     side,
   });
+}
+
+function readAblatorAmount(state) {
+  if (typeof state.ablator === 'number') return state.ablator;
+  if (typeof state.ablatorMass === 'number') return state.ablatorMass;
+  if (typeof state.telemetry?.ablator === 'number') return state.telemetry.ablator;
+  const stage = state.vehicle?.[state.activeStage];
+  const shield = stage?.parts?.find(p => p.type === 'shield');
+  return typeof shield?.ablator === 'number' ? shield.ablator : null;
 }
 
 export function createPlasmaEffect() {
   const group = new Group();
   const leadingMat = makeMaterial(0, FrontSide);
-  const bowMat = makeMaterial(1, DoubleSide);
-  const bowGeometry = createBowShockGeometry();
-  const bowMesh = new Mesh(bowGeometry, bowMat);
-  bowMesh.renderOrder = 3.52;
-  bowMesh.frustumCulled = false;
+  const bowCapMat = makeMaterial(1, DoubleSide);
+  const innerWakeMat = makeMaterial(2, DoubleSide);
+  const outerWakeMat = makeMaterial(3, DoubleSide);
+  const allMaterials = [leadingMat, bowCapMat, innerWakeMat, outerWakeMat];
+
+  const bowCapGeometry = createBowCapGeometry();
+  const wakeGeometry = createWakeGeometry();
+
+  const outerWakeMesh = new Mesh(wakeGeometry, outerWakeMat);
+  outerWakeMesh.renderOrder = 3.52;
+  outerWakeMesh.frustumCulled = false;
+
+  const innerWakeMesh = new Mesh(wakeGeometry, innerWakeMat);
+  innerWakeMesh.renderOrder = 3.54;
+  innerWakeMesh.frustumCulled = false;
+
+  const bowCapMesh = new Mesh(bowCapGeometry, bowCapMat);
+  bowCapMesh.renderOrder = 3.56;
+  bowCapMesh.frustumCulled = false;
+
+  const plasmaLight = new PointLight(0xff7728, 0, 35, 1.6);
+  plasmaLight.visible = false;
+
+  const sparks = createPlasmaSparks();
+  group.add(outerWakeMesh, innerWakeMesh, bowCapMesh, plasmaLight, sparks.mesh);
 
   const flowVec = new Vector3();
   const orient = new Quaternion();
   let leadingViews = [];
   let currentVehicle = null;
+  let prevTime = null;
+  let prevAblator = null;
 
   function rebuild(vehicle) {
     for (const view of leadingViews) {
@@ -146,56 +90,140 @@ export function createPlasmaEffect() {
     }
     currentVehicle = vehicle;
     leadingViews = vehicle.map((stage, i) => stageHeatingShell(stage, vehicle[i + 1], leadingMat));
-    group.add(...leadingViews, bowMesh);
+    group.add(...leadingViews);
+    sparks.reset();
+    prevAblator = null;
+  }
+
+  function computeAblationBoost(state, dt) {
+    let boost = 0;
+    if (state.burningUp || state.burnup || state.thermal?.burningUp || state.telemetry?.burningUp) boost += 1.45;
+    const rate = state.ablationRate ?? state.telemetry?.ablationRate ?? state.thermal?.ablationRate ?? 0;
+    if (rate > 0) boost += clamp01(rate / 8) * 1.1;
+    const ablator = readAblatorAmount(state);
+    if (dt > 0 && prevAblator !== null && ablator !== null && ablator < prevAblator) {
+      boost += clamp01(((prevAblator - ablator) / dt) / 5) * 1.0;
+    }
+    prevAblator = ablator;
+    const thermalLoad = state.thermalLoad ?? state.telemetry?.thermalLoad ?? 0;
+    if (thermalLoad > 0.55) boost += smoothstep(0.55, 0.98, thermalLoad) * 0.95;
+    return Math.min(2.4, boost);
   }
 
   function update(state) {
     if (currentVehicle !== state.vehicle) rebuild(state.vehicle);
-    const speed = state.telemetry?.surfaceSpeed ?? length(surfaceVelocity(state));
-    const q = state.telemetry?.dynamicPressure ?? dynamicPressure(state);
-    const intensity = state.crashed || state.landed ? 0 : computeHeatingIntensity(speed, q);
+    const time = state.time ?? 0;
+    const dt = prevTime === null || time < prevTime ? 0 : time - prevTime;
+    prevTime = time;
 
-    group.visible = intensity > 0.004;
-    if (!group.visible) return;
+    const surfVel = surfaceVelocity(state);
+    const speed = state.telemetry?.surfaceSpeed ?? length(surfVel);
+    const q = state.telemetry?.dynamicPressure ?? dynamicPressure(state);
+    const rawIntensity = state.crashed || state.landed ? 0 : computeHeatingIntensity(speed, q);
+    const speedGate = smoothstep(1050, 1850, speed);
+    const intensity = rawIntensity * speedGate;
+    const orbital = smoothstep(3600, 6800, speed);
+    const ablationBoost = computeAblationBoost(state, dt);
 
     const { x, y, z, w } = state.attitude;
     group.position.set(0, 0, 0);
-    group.quaternion.set(x, y, z, w);
+    group.quaternion.set(x, y, z, w).normalize();
+    sparks.mesh.quaternion.copy(group.quaternion).invert();
 
     let activeHeight = 0;
-    leadingViews.forEach((view, i) => {
-      view.visible = i >= state.activeStage;
-      view.position.y = activeHeight;
-      if (view.visible) activeHeight += state.vehicle[i].height;
-    });
+    for (let i = 0; i < state.vehicle.length; i++) {
+      if (i >= state.activeStage) activeHeight += state.vehicle[i].height;
+    }
 
-    const airWorld = unit(surfaceVelocity(state));
+    const airWorld = speed > 1e-4 ? unit(surfVel) : vec(0, 1, 0);
     const airLocal = rotate(airWorld, { x: -x, y: -y, z: -z, w });
-    flowVec.set(airLocal.x, airLocal.y, airLocal.z).normalize();
-    orient.setFromUnitVectors(UP, flowVec);
-    bowMesh.quaternion.copy(orient);
+    flowVec.set(airLocal.x, airLocal.y, airLocal.z);
+    if (flowVec.lengthSq() > 1e-8) flowVec.normalize();
+    else flowVec.set(0, 1, 0);
 
     const endBlend = smoothstep(-0.35, 0.35, flowVec.y);
     const activeStage = state.vehicle[state.activeStage];
     const topStage = state.vehicle.at(-1);
-    const topRadius = topStage.diameter * 0.5;
     const botRadius = activeStage.diameter * 0.5;
+    const topRadius = Math.max(topStage.diameter * 0.5, botRadius * 0.55);
     const tipRadius = botRadius + (topRadius - botRadius) * endBlend;
     const tipY = activeHeight * endBlend;
     const lateralScale = 1 - Math.abs(flowVec.y);
     const lateralLen = Math.hypot(flowVec.x, flowVec.z) || 1;
-    bowMesh.position.set(
-      (flowVec.x / lateralLen) * tipRadius * lateralScale + flowVec.x * 0.72,
-      tipY + flowVec.y * 0.75,
-      (flowVec.z / lateralLen) * tipRadius * lateralScale + flowVec.z * 0.72,
-    );
-    const wakeLength = Math.max(7.0, tipRadius * 4.4);
-    bowMesh.scale.set(tipRadius * 1.42, wakeLength, tipRadius * 1.42);
 
-    const time = state.time ?? 0;
-    for (const mat of [leadingMat, bowMat]) {
+    const rimLocal = {
+      x: (flowVec.x / lateralLen) * tipRadius * lateralScale,
+      y: tipY,
+      z: (flowVec.z / lateralLen) * tipRadius * lateralScale,
+    };
+    const rimCenterWorld = rotate(rimLocal, { x, y, z, w });
+
+    sparks.update(state, { airWorld, rimCenterWorld, tipRadius, intensity, orbital, ablationBoost, speed });
+
+    const plasmaVisible = intensity > 0.004;
+    bowCapMesh.visible = plasmaVisible;
+    innerWakeMesh.visible = plasmaVisible;
+    outerWakeMesh.visible = plasmaVisible;
+
+    let stackY = 0;
+    leadingViews.forEach((view, i) => {
+      const active = i >= state.activeStage;
+      view.visible = plasmaVisible && active;
+      view.position.y = stackY;
+      if (active) stackY += state.vehicle[i].height;
+    });
+
+    if (!plasmaVisible) {
+      plasmaLight.visible = false;
+      plasmaLight.intensity = 0;
+      group.visible = sparks.getActiveCount() > 0;
+      return;
+    }
+
+    group.visible = true;
+    orient.setFromUnitVectors(UP, flowVec);
+
+    const bowShift = -tipRadius * 0.22;
+    const bx = rimLocal.x + flowVec.x * bowShift;
+    const by = rimLocal.y + flowVec.y * bowShift;
+    const bz = rimLocal.z + flowVec.z * bowShift;
+
+    const capR = tipRadius * (1.36 + 0.14 * intensity);
+    const capY = tipRadius * (1.28 + 0.12 * intensity);
+    bowCapMesh.quaternion.copy(orient);
+    bowCapMesh.position.set(bx, by, bz);
+    bowCapMesh.scale.set(capR, capY, capR);
+
+    const craftLen = Math.max(activeHeight, tipRadius * 2.5);
+    const wakeMult = 3.0 + (14.0 + 8.0 * orbital) * Math.pow(intensity, 0.75);
+    const wakeLength = Math.min(480, Math.max(12, craftLen * wakeMult));
+
+    innerWakeMesh.quaternion.copy(orient);
+    innerWakeMesh.position.set(bx, by, bz);
+    innerWakeMesh.scale.set(tipRadius * 1.24, wakeLength * 0.78, tipRadius * 1.24);
+
+    outerWakeMesh.quaternion.copy(orient);
+    outerWakeMesh.position.set(bx, by, bz);
+    outerWakeMesh.scale.set(tipRadius * 1.66, wakeLength, tipRadius * 1.66);
+
+    const lightStandOff = tipRadius * 0.95 + 1.1;
+    plasmaLight.visible = true;
+    plasmaLight.position.set(
+      rimLocal.x + flowVec.x * lightStandOff,
+      rimLocal.y + flowVec.y * lightStandOff,
+      rimLocal.z + flowVec.z * lightStandOff,
+    );
+    const flicker = 0.85 + 0.15 * (
+      0.55 * Math.sin(time * 47.0) + 0.30 * Math.sin(time * 83.0 + 1.7) + 0.15 * Math.sin(time * 131.0 + 0.4)
+    );
+    plasmaLight.color.copy(LIGHT_COOL).lerp(LIGHT_HOT, clamp01(intensity * 0.75 + orbital * 0.25));
+    plasmaLight.distance = Math.max(24, tipRadius * 14);
+    plasmaLight.intensity = (2.5 + 14.5 * intensity * intensity) * (0.9 + 0.25 * orbital) * flicker;
+
+    for (const mat of allMaterials) {
       mat.uniforms.uFlowDirWorld.value.set(airWorld.x, airWorld.y, airWorld.z);
       mat.uniforms.uIntensity.value = intensity;
+      mat.uniforms.uOrbital.value = orbital;
       mat.uniforms.uTime.value = time;
     }
   }
@@ -205,9 +233,11 @@ export function createPlasmaEffect() {
       view.traverse(item => item.geometry?.dispose());
       view.removeFromParent();
     }
-    bowGeometry.dispose();
-    leadingMat.dispose();
-    bowMat.dispose();
+    bowCapGeometry.dispose();
+    wakeGeometry.dispose();
+    allMaterials.forEach(mat => mat.dispose());
+    sparks.dispose();
+    plasmaLight.removeFromParent();
     group.removeFromParent();
   }
 

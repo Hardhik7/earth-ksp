@@ -46,6 +46,8 @@ export const SMOKE_FRAGMENT_SHADER = /* glsl */ `
 uniform vec3 uSunDirection;
 uniform vec3 uNozzleGlowPos;
 uniform float uNozzleGlowStrength;
+uniform float uSunDaylight;
+uniform float uPadNightFactor;
 
 varying vec2 vUv;
 varying float vAgeNorm;
@@ -98,11 +100,18 @@ void main() {
   vec3 bump = (puff - 0.48) * 0.45 * (vCamRight + vCamUp);
   vec3 N = normalize(vCamRight * p.x + vCamUp * p.y + vCamForward * nz + bump);
   float sunDiff = smoothstep(-0.35, 0.85, dot(N, normalize(uSunDirection)));
-  vec3 color = mix(vec3(0.66, 0.72, 0.80), vec3(0.99, 0.99, 0.98), sunDiff);
+  vec3 dayColor = mix(vec3(0.66, 0.72, 0.80), vec3(0.99, 0.99, 0.98), sunDiff);
+  vec3 nightColor = mix(vec3(0.06, 0.08, 0.12), vec3(0.20, 0.25, 0.34), uPadNightFactor * (0.45 + 0.55 * nz));
+  vec3 color = mix(nightColor, dayColor, uSunDaylight);
 
-  float distGlow = length(vWorldPos - uNozzleGlowPos);
-  float engineGlow = uNozzleGlowStrength * exp(-distGlow * 0.055) * (1.0 - smoothstep(0.0, 0.65, vAgeNorm));
-  color += vec3(1.0, 0.54, 0.18) * engineGlow * 0.55;
+  vec3 toGlow = uNozzleGlowPos - vWorldPos;
+  float distGlow = length(toGlow);
+  vec3 glowDir = toGlow / max(distGlow, 0.05);
+  float glowFacing = 0.42 + 0.58 * smoothstep(-0.35, 0.80, dot(N, glowDir));
+  float glowAtten = exp(-distGlow * 0.036) + 0.35 / (1.0 + distGlow * distGlow * 0.012);
+  float engineGlow = uNozzleGlowStrength * glowAtten * glowFacing * (1.0 - smoothstep(0.05, 0.78, vAgeNorm));
+  vec3 fireTint = mix(vec3(1.0, 0.42, 0.09), vec3(1.0, 0.72, 0.28), smoothstep(0.35, 1.3, engineGlow));
+  color += fireTint * engineGlow * mix(1.05, 0.65, uSunDaylight);
 
   float fadeIn = smoothstep(0.0, 0.08, vAgeNorm);
   float fadeOut = pow(max(0.0001, 1.0 - smoothstep(0.18, 1.0, vAgeNorm)), 1.55);

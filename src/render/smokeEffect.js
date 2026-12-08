@@ -44,6 +44,8 @@ export function createSmokeEffect() {
       uSunDirection: { value: new Vector3(1, 0.68, 0.32).normalize() },
       uNozzleGlowPos: { value: new Vector3(0, 0, 0) },
       uNozzleGlowStrength: { value: 0 },
+      uSunDaylight: { value: 1 },
+      uPadNightFactor: { value: 0 },
     },
     vertexShader: SMOKE_VERTEX_SHADER,
     fragmentShader: SMOKE_FRAGMENT_SHADER,
@@ -181,10 +183,32 @@ export function createSmokeEffect() {
       spawnCarry = 0;
     }
 
-    material.uniforms.uNozzleGlowStrength.value =
-      totalThrust > 0 && groundClearance <= SMOKE_MAX_ALTITUDE
-        ? Math.min(1, totalThrust / 2_500_000) * (1 - smoothstep(25, SMOKE_MAX_ALTITUDE, groundClearance))
-        : 0;
+    const up = unit(state.position);
+    const sunDot = dot(up, unit({
+      x: material.uniforms.uSunDirection.value.x,
+      y: material.uniforms.uSunDirection.value.y,
+      z: material.uniforms.uSunDirection.value.z,
+    }));
+    const sunDaylight = state.dominantBody === 'moon' ? 1 : smoothstep(-0.12, 0.16, sunDot);
+    const padNightFactor = state.dominantBody === 'moon' ? 0
+      : (1 - smoothstep(-0.10, 0.14, sunDot)) * (1 - smoothstep(45, SMOKE_MAX_ALTITUDE, groundClearance));
+    material.uniforms.uSunDaylight.value = sunDaylight;
+    material.uniforms.uPadNightFactor.value = padNightFactor;
+
+    const exhaust = state.attitude ? rotate(vec(0, -1, 0), state.attitude) : scale(up, -1);
+    const glowOffset = scale(exhaust, 2.0);
+    const minClear = groundClearance < 3 ? 1.85 : 0.9;
+    const lift = Math.max(0, minClear - (groundClearance + dot(glowOffset, up)));
+    material.uniforms.uNozzleGlowPos.value.set(
+      glowOffset.x + up.x * lift,
+      glowOffset.y + up.y * lift,
+      glowOffset.z + up.z * lift,
+    );
+    const glowEnv = totalThrust > 0 && groundClearance <= SMOKE_MAX_ALTITUDE
+      ? Math.min(1.35, Math.pow(totalThrust / 2_500_000, 0.55)) * (1 - smoothstep(35, SMOKE_MAX_ALTITUDE, groundClearance))
+      : 0;
+    const flicker = 0.88 + 0.12 * (0.6 * Math.sin(state.time * 43) + 0.4 * Math.sin(state.time * 79 + 1.3));
+    material.uniforms.uNozzleGlowStrength.value = glowEnv * flicker;
 
     if (activeCount === 0) {
       mesh.visible = false;
