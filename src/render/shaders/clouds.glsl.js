@@ -4,11 +4,13 @@ export const CLOUDS_VERTEX_SHADER = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 
+varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vLocalDir;
 varying vec3 vToFragment;
 
 void main() {
+  vUv = uv;
   vLocalDir = normalize(position);
   vWorldNormal = normalize(mat3(modelMatrix) * normalize(position));
 
@@ -26,6 +28,8 @@ export const CLOUDS_FRAGMENT_SHADER = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
 
+uniform sampler2D uCloudMap;
+uniform float uHasCloudMap;
 uniform vec3 uSunDirection;
 uniform vec3 uCameraUp;
 uniform float uCamAltNorm;
@@ -34,6 +38,7 @@ uniform float uCAtmo;
 uniform float uCameraAltitude;
 uniform float uTime;
 
+varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vLocalDir;
 varying vec3 vToFragment;
@@ -103,7 +108,16 @@ void main() {
   if (horizonFade < 0.005) discard;
 
   float drift = uTime * 0.008;
-  float density = cloudDensity(normalize(vLocalDir), drift);
+  vec3 dir = normalize(vLocalDir);
+  float procDensity = cloudDensity(dir, drift);
+  float density = procDensity;
+  if (uHasCloudMap > 0.5) {
+    float mapCloud = texture2D(uCloudMap, vUv).r;
+    float polarClean = 1.0 - 0.35 * smoothstep(0.86, 0.98, abs(dir.y));
+    float wisp = fbmClouds(dir * 12.0 + vec3(drift * 0.20, 0.0, -drift * 0.14));
+    float mapped = smoothstep(0.14, 0.84, mapCloud * polarClean) * (0.76 + 0.44 * wisp);
+    density = clamp(mapped + procDensity * 0.16, 0.0, 1.0);
+  }
   if (density < 0.015) discard;
 
   float ndotl = dot(N, sunDir);

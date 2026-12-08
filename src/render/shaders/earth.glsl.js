@@ -29,6 +29,10 @@ export const EARTH_FRAGMENT_SHADER = /* glsl */ `
 #include <logdepthbuf_pars_fragment>
 
 uniform sampler2D uTerrainMap;
+uniform sampler2D uNightMap;
+uniform sampler2D uSpecularMap;
+uniform float uHasNightMap;
+uniform float uHasSpecularMap;
 uniform vec3 uSunDirection;
 uniform vec3 uCameraUp;
 uniform float uCamAltNorm;
@@ -76,18 +80,23 @@ void main() {
   vec3 V = -rd;
 
   vec3 albedo = texture2D(uTerrainMap, vUv).rgb;
-  float oceanMask = detectOcean(albedo);
-  float iceMask = smoothstep(0.40, 0.54, albedo.r) * smoothstep(0.54, 0.68, albedo.b);
+  float oceanMask = uHasSpecularMap > 0.5 ? texture2D(uSpecularMap, vUv).r : detectOcean(albedo);
+  float iceMask = smoothstep(0.32, 0.55, albedo.r) * smoothstep(0.35, 0.62, albedo.b);
   float landMask = clamp(1.0 - oceanMask, 0.0, 1.0);
 
-  // Enrich deep ocean hue slightly while preserving land and polar ice fidelity
-  albedo = mix(albedo, albedo * vec3(0.80, 0.96, 1.24), oceanMask * 0.55);
+  // Lift deep NASA Blue Marble ocean scatter floor while keeping coastal bathymetry & reefs vivid
+  vec3 deepOceanFloor = vec3(0.005, 0.020, 0.062);
+  vec3 oceanAlbedo = deepOceanFloor + albedo * vec3(0.95, 1.35, 1.85);
+  albedo = mix(albedo, oceanAlbedo, oceanMask * 0.85);
 
-  // Subtle close-range procedural micro-detail so low-altitude terrain stays crisp
+  // Crisp close-range procedural micro-detail so low-altitude terrain stays sharp
   float nearDetail = 1.0 - smoothstep(1800.0, 75000.0, distMeters);
   if (nearDetail > 0.01) {
-    float grain = noise3(localN * 18000.0) * 0.6 + noise3(localN * 72000.0) * 0.4;
-    albedo *= mix(1.0, 0.85 + 0.30 * grain, nearDetail * (0.40 + 0.60 * landMask));
+    float ultraClose = 1.0 - smoothstep(450.0, 9500.0, distMeters);
+    float grain = noise3(localN * 18000.0) * 0.55 + noise3(localN * 72000.0) * 0.45;
+    float micro = noise3(localN * 190000.0);
+    float detailSignal = mix(grain, grain * 0.55 + micro * 0.45, ultraClose);
+    albedo *= mix(1.0, 0.80 + 0.40 * detailSignal, nearDetail * (0.55 + 0.45 * landMask));
   }
 
   // Sun irradiance with warm atmospheric sunset attenuation across the terminator
@@ -113,31 +122,41 @@ void main() {
   vec3 ambient = mix(vec3(0.006, 0.010, 0.018), vec3(0.036, 0.062, 0.104), smoothstep(-0.22, 0.35, ndotl));
   vec3 surface = albedo * (ambient + diffuse * sunLight * 1.38) + specColor;
 
-  // Subtle procedural city lights on populated night-side landmasses (favoring coastlines)
+  // Real NASA Black Marble night lights (with procedural fallback while texture loads)
   float nightMask = smoothstep(0.04, -0.20, ndotl);
-  if (nightMask > 0.01 && landMask > 0.1) {
-    float coastal = max(
-      max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.004, 0.0)).rgb),
-          detectOcean(texture2D(uTerrainMap, vUv - vec2(0.004, 0.0)).rgb)),
-      max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.0, 0.006)).rgb),
-          detectOcean(texture2D(uTerrainMap, vUv - vec2(0.0, 0.006)).rgb))
-    );
-    float lat = abs(localN.y);
-    float latWeight = smoothstep(0.84, 0.20, lat);
-    float desertPenalty = 1.0 - 0.70 * smoothstep(0.20, 0.36, albedo.r - albedo.b);
-    float region = noise3(localN * 14.0);
-    float metro = noise3(localN * 64.0);
-    float cluster = noise3(localN * 195.0);
-    float grid = noise3(localN * 520.0);
-
-    float density = smoothstep(0.44, 0.80, region + coastal * 0.28)
-                  * smoothstep(0.48, 0.82, metro + coastal * 0.22)
-                  * smoothstep(0.46, 0.78, cluster)
-                  * (0.35 + 0.65 * smoothstep(0.48, 0.84, grid));
+  if (nightMask > 0.01) {
     float padFade = smoothstep(25000.0, 130000.0, uCameraAltitude + distMeters * 0.25);
-    float cityGlow = density * landMask * (1.0 - iceMask) * latWeight * desertPenalty * nightMask * padFade;
-    vec3 cityCol = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.30, 0.85, grid));
-    surface += cityCol * cityGlow * 1.35;
+    if (uHasNightMap > 0.5) {
+      vec3 rawNight = texture2D(uNightMap, vUv).rgb;
+      float nightLum = dot(rawNight, vec3(0.2126, 0.7152, 0.0722));
+      float warmth = smoothstep(-0.02, 0.04, rawNight.r - rawNight.b * 0.65);
+      float cityIntensity = (smoothstep(0.042, 0.28, nightLum) + 0.60 * pow(max(0.0, nightLum - 0.042), 1.35)) * warmth;
+      vec3 cityTint = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.15, 0.75, nightLum));
+      vec3 cityCol = mix(cityTint, rawNight * vec3(1.15, 0.96, 0.72), 0.35);
+      surface += cityCol * cityIntensity * nightMask * padFade * 1.45;
+    } else if (landMask > 0.1) {
+      float coastal = max(
+        max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.004, 0.0)).rgb),
+            detectOcean(texture2D(uTerrainMap, vUv - vec2(0.004, 0.0)).rgb)),
+        max(detectOcean(texture2D(uTerrainMap, vUv + vec2(0.0, 0.006)).rgb),
+            detectOcean(texture2D(uTerrainMap, vUv - vec2(0.0, 0.006)).rgb))
+      );
+      float lat = abs(localN.y);
+      float latWeight = smoothstep(0.84, 0.20, lat);
+      float desertPenalty = 1.0 - 0.70 * smoothstep(0.20, 0.36, albedo.r - albedo.b);
+      float region = noise3(localN * 14.0);
+      float metro = noise3(localN * 64.0);
+      float cluster = noise3(localN * 195.0);
+      float grid = noise3(localN * 520.0);
+
+      float density = smoothstep(0.44, 0.80, region + coastal * 0.28)
+                    * smoothstep(0.48, 0.82, metro + coastal * 0.22)
+                    * smoothstep(0.46, 0.78, cluster)
+                    * (0.35 + 0.65 * smoothstep(0.48, 0.84, grid));
+      float cityGlow = density * landMask * (1.0 - iceMask) * latWeight * desertPenalty * nightMask * padFade;
+      vec3 cityCol = mix(vec3(1.0, 0.58, 0.20), vec3(1.0, 0.88, 0.62), smoothstep(0.30, 0.85, grid));
+      surface += cityCol * cityGlow * 1.35;
+    }
   }
 
   // Calibrated Rayleigh aerial perspective matched continuously to the atmosphere shell at the horizon

@@ -2,6 +2,7 @@ import { DoubleSide, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three
 import { vec } from '../physics/vectors.js';
 import { CLOUD_RADIUS, DEFAULT_SUN_DIRECTION } from './atmosphereMath.js';
 import { placeRelative } from './floatingOrigin.js';
+import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { CLOUDS_FRAGMENT_SHADER, CLOUDS_VERTEX_SHADER } from './shaders/clouds.glsl.js';
 
 const EARTH_CENTER = vec(0, 0, 0);
@@ -14,8 +15,11 @@ export function createClouds(scene, sunDirection) {
     sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
   ).normalize();
 
+  const fallbackCloud = createFallbackTexture(0, 0, 0, 255, false);
   const material = new ShaderMaterial({
     uniforms: {
+      uCloudMap: { value: fallbackCloud },
+      uHasCloudMap: { value: 0 },
       uSunDirection: { value: sun },
       uCameraUp: { value: new Vector3(1, 0, 0) },
       uCamAltNorm: { value: 0 },
@@ -30,6 +34,17 @@ export function createClouds(scene, sunDirection) {
     transparent: true,
     depthTest: true,
     depthWrite: false,
+  });
+
+  const cloudLoader = loadPlanetaryTexture('earth_clouds_4k.webp', {
+    srgb: false,
+    anisotropy: 4,
+    fallback: fallbackCloud,
+    onLoad: tex => {
+      material.uniforms.uCloudMap.value = tex;
+      material.uniforms.uHasCloudMap.value = 1;
+      fallbackCloud.dispose();
+    },
   });
 
   const geometry = new SphereGeometry(CLOUD_RADIUS, 128, 96);
@@ -51,6 +66,8 @@ export function createClouds(scene, sunDirection) {
   }
 
   update.dispose = () => {
+    cloudLoader.cancel();
+    material.uniforms.uCloudMap.value?.dispose();
     geometry.dispose();
     material.dispose();
     mesh.removeFromParent();

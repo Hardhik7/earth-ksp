@@ -11,11 +11,18 @@ import {
 import { ATMOSPHERE_FRAGMENT_SHADER, ATMOSPHERE_VERTEX_SHADER } from '../src/render/shaders/atmosphere.glsl.js';
 import { CLOUDS_FRAGMENT_SHADER, CLOUDS_VERTEX_SHADER } from '../src/render/shaders/clouds.glsl.js';
 import { EARTH_FRAGMENT_SHADER, EARTH_VERTEX_SHADER } from '../src/render/shaders/earth.glsl.js';
+import { createEarth } from '../src/render/earth.js';
+import { createClouds } from '../src/render/clouds.js';
+import { textureUrl } from '../src/render/planetaryTextures.js';
+import { Scene, Vector3 } from 'three';
 
 const SHADER_MODULES = [
   'src/render/earth.js',
   'src/render/atmosphere.js',
   'src/render/clouds.js',
+  'src/render/moon.js',
+  'src/render/planetaryTextures.js',
+  'src/render/terrainTexture.js',
   'src/render/atmosphereMath.js',
   'src/render/renderer.js',
   'src/render/trajectory.js',
@@ -23,6 +30,7 @@ const SHADER_MODULES = [
   'src/render/shaders/earth.glsl.js',
   'src/render/shaders/atmosphere.glsl.js',
   'src/render/shaders/clouds.glsl.js',
+  'src/render/shaders/moon.glsl.js',
 ];
 
 test('computeCameraMetrics preserves sub-meter precision without float cancellation', () => {
@@ -89,4 +97,35 @@ test('all render shader modules stay under 300 lines and use ShaderMaterial (nev
     assert.ok(lines < 300, `${relPath} has ${lines} lines (limit < 300)`);
     assert.ok(!content.includes('RawShaderMaterial'), `${relPath} must not use RawShaderMaterial`);
   }
+});
+
+test('local NASA WebP textures are valid, lean, and earth/clouds load safely in headless Node', () => {
+  const dir = path.resolve(process.cwd(), 'public/assets/textures');
+  const expected = [
+    'earth_day_4k.webp',
+    'earth_night_4k.webp',
+    'earth_specular_4k.webp',
+    'earth_clouds_4k.webp',
+    'moon_albedo_4k.webp',
+    'moon_bump_4k.webp',
+  ];
+  let totalBytes = 0;
+  for (const name of expected) {
+    const file = path.join(dir, name);
+    assert.ok(fs.existsSync(file), `Missing texture ${name}`);
+    const buf = fs.readFileSync(file);
+    totalBytes += buf.length;
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${name} invalid RIFF header`);
+    assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${name} invalid WEBP header`);
+  }
+  assert.ok(totalBytes > 2e6 && totalBytes <= 20e6, `Texture folder size ${totalBytes} outside 2-20 MB range`);
+  assert.equal(textureUrl('earth_day_4k.webp'), './assets/textures/earth_day_4k.webp');
+
+  const scene = new Scene();
+  const sun = new Vector3(1, 0.5, 0.2).normalize();
+  const earth = createEarth(scene, sun);
+  const clouds = createClouds(scene, sun);
+  earth({ x: EARTH_RADIUS + 1000, y: 0, z: 0 }, { x: EARTH_RADIUS + 2, y: 0, z: 0 }, 0);
+  earth.dispose();
+  clouds.dispose();
 });

@@ -10,6 +10,7 @@ import { createClouds } from './clouds.js';
 import { placeRelative } from './floatingOrigin.js';
 import { EARTH_FRAGMENT_SHADER, EARTH_VERTEX_SHADER } from './shaders/earth.glsl.js';
 import { createSurfacePatches } from './surfacePatches.js';
+import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { terrainTexture } from './terrainTexture.js';
 
 function launchpad() {
@@ -65,10 +66,17 @@ export function createEarth(scene, sunDirection) {
     sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
   ).normalize();
 
-  const terrainMap = terrainTexture();
+  const fallbackDay = terrainTexture();
+  const fallbackNight = createFallbackTexture(0, 0, 0, 255, true);
+  const fallbackSpec = createFallbackTexture(0, 0, 0, 255, false);
+
   const material = new ShaderMaterial({
     uniforms: {
-      uTerrainMap: { value: terrainMap },
+      uTerrainMap: { value: fallbackDay },
+      uNightMap: { value: fallbackNight },
+      uSpecularMap: { value: fallbackSpec },
+      uHasNightMap: { value: 0 },
+      uHasSpecularMap: { value: 0 },
       uSunDirection: { value: sun },
       uCameraUp: { value: new Vector3(1, 0, 0) },
       uCamAltNorm: { value: 0 },
@@ -79,6 +87,36 @@ export function createEarth(scene, sunDirection) {
     },
     vertexShader: EARTH_VERTEX_SHADER,
     fragmentShader: EARTH_FRAGMENT_SHADER,
+  });
+
+  const dayLoader = loadPlanetaryTexture('earth_day_4k.webp', {
+    srgb: true,
+    anisotropy: 8,
+    fallback: fallbackDay,
+    onLoad: tex => {
+      material.uniforms.uTerrainMap.value = tex;
+      fallbackDay.dispose();
+    },
+  });
+  const nightLoader = loadPlanetaryTexture('earth_night_4k.webp', {
+    srgb: true,
+    anisotropy: 4,
+    fallback: fallbackNight,
+    onLoad: tex => {
+      material.uniforms.uNightMap.value = tex;
+      material.uniforms.uHasNightMap.value = 1;
+      fallbackNight.dispose();
+    },
+  });
+  const specLoader = loadPlanetaryTexture('earth_specular_4k.webp', {
+    srgb: false,
+    anisotropy: 4,
+    fallback: fallbackSpec,
+    onLoad: tex => {
+      material.uniforms.uSpecularMap.value = tex;
+      material.uniforms.uHasSpecularMap.value = 1;
+      fallbackSpec.dispose();
+    },
   });
 
   const surface = createSurfacePatches(scene, material);
@@ -107,7 +145,12 @@ export function createEarth(scene, sunDirection) {
   }
 
   update.dispose = () => {
-    terrainMap.dispose();
+    dayLoader.cancel();
+    nightLoader.cancel();
+    specLoader.cancel();
+    material.uniforms.uTerrainMap.value?.dispose();
+    material.uniforms.uNightMap.value?.dispose();
+    material.uniforms.uSpecularMap.value?.dispose();
     material.dispose();
     clouds.dispose();
     atmosphere.dispose();

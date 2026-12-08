@@ -1,5 +1,6 @@
 import { CanvasTexture, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 import { continents } from '../physics/coastlines.js';
+import { createFallbackTexture } from './planetaryTextures.js';
 
 function randomField(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7 + 17.4) * 43758.5453;
@@ -20,6 +21,9 @@ function noise(x, y) {
 }
 
 export function terrainTexture() {
+  if (typeof document === 'undefined') {
+    return createFallbackTexture(18, 62, 108, 255, true);
+  }
   const width = 2048;
   const height = 1024;
   const canvas = document.createElement('canvas');
