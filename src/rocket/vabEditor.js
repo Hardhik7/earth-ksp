@@ -137,6 +137,18 @@ export function createVabEditor(preset = presets[1]) {
     insert(id, side = 'above') {
       insertAt(id, Math.max(0, selection() + Number(side === 'above')));
     },
+    relocateLowerStack(key, slot) {
+      const count = craft.core.findIndex(p => p.key === key) + 1;
+      if (!count || count === craft.core.length) return false;
+      const lower = craft.core.splice(0, count);
+      if (slot == null) {
+        const removed = new Set(lower.map(p => p.key));
+        craft.radial = craft.radial.filter(m => !removed.has(m.parent));
+        selectedKey = craft.core[0].key;
+      } else craft.core.splice(slot, 0, ...lower);
+      restage();
+      return true;
+    },
     moveTo(index) {
       const from = selection();
       if (from < 0 || !Number.isInteger(index) || index < 0 || index >= craft.core.length) return;

@@ -114,7 +114,12 @@ test('orbital deorbit burn, capsule separation and armed retrograde return end a
   assert.ok(end.ablator.at(-1) > 0 && end.ablator.at(-1) < 260);
   assert.ok(end.mission.orbitAchieved && end.mission.peakHeating > 1e6 && end.mission.peakG > 1);
   flight.step({ throttle: 1, stage: true });
-  assert.deepEqual(flight.snapshot(), end);
+  const after = flight.snapshot();
+  assert.notDeepEqual(after.debris[0].position, end.debris[0].position);
+  assert.ok(after.time > end.time);
+  assert.deepEqual(after.mission, end.mission);
+  assert.equal(after.throttle, 0);
+  assert.equal(after.activeStage, end.activeStage);
   assert.equal(JSON.parse(JSON.stringify(end)).mission.result, end.mission.result);
 });
 
@@ -126,5 +131,9 @@ test('removing the heatshield in the VAB causes burnup on the same retrograde re
   assert.ok(end.crashed && end.telemetry.altitude > 0 && end.skinTemperature.at(-1) > 1150);
   flight.applyCommands({ throttle: 1, stage: true });
   flight.step();
-  assert.deepEqual(flight.snapshot(), end);
+  const after = flight.snapshot();
+  assert.ok(after.time > end.time);
+  assert.deepEqual(after.mission, end.mission);
+  assert.equal(after.throttle, 0);
+  assert.equal(after.activeStage, end.activeStage);
 });

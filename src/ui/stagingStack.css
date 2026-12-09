@@ -138,3 +138,12 @@
   .stage-arrows button { padding-inline: 3px; }
 }
 @media (hover: none) { .stage-arrows { opacity: 1; position: static; margin-left: auto; } }
+
+.mount-pill:not(:empty) { display: flex; align-items: center; gap: .3rem; padding: .3rem; }
+.vab-library.deleting { border-color: #ff786f; box-shadow: inset 0 0 0 2px #ef645660; }
+.vab-library.deleting header h2 { font-size: 0; }
+.vab-library.deleting header h2::after { content: 'Drop to delete'; font-size: 1rem; color: #ff988e; }
+@media (min-width: 781px) { .vab-workspace { grid-template-columns: minmax(160px, .8fr) minmax(220px, 2.2fr); } }
+.vab-drag-preview { position: fixed; transform: translate(-50%, -50%); pointer-events: none; z-index: 20; }
+.mount-pill button { font-size: 10px; padding: 3px 6px; }
+.mount-pill button[aria-pressed=true] { color: #c4ffea; border-color: #507e78; background: #23423e; }

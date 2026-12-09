@@ -87,6 +87,7 @@ export function recordFlight(state, properAcceleration = 0) {
 
 function finishMission(state, result) {
   state.mission.result = result;
+  state.ignited = {};
   state.crashed = result === 'Reentry Burnup' || result === 'Crash';
   state.landed = !state.crashed;
   state.solidLit = false;

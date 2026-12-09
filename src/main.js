@@ -51,15 +51,15 @@ function start() {
   const audio = createEngineAudio();
   let stageLocked = false;
   const stageRoot = document.getElementById('staging-stack');
+  let builder;
   const staging = createStagingStack(stageRoot, edit => {
     if (!vab.hidden) builder.editStages(edit);
     else {
       command({ editStage: edit });
       staging.update(simulation.snapshot(), true);
     }
-  }, toggleStageLock);
+  }, toggleStageLock, keys => { builder?.highlight(keys); renderer?.highlight(keys); });
   function toggleStageLock() {
-    if (document.getElementById('mission-summary').open) return;
     stageLocked = !stageLocked;
     staging.setLocked(stageLocked);
     if (vab.hidden) command({ stageLocked });
@@ -70,6 +70,7 @@ function start() {
     if (hudHidden && flight.contains(document.activeElement)) {
       document.activeElement.blur?.();
     }
+    if (hudHidden) staging.clearHover();
     flight.classList.toggle('hud-hidden', hudHidden);
     flight.setAttribute('aria-hidden', String(hudHidden));
   }
@@ -115,7 +116,7 @@ function start() {
       if (mode) hud.showCameraMode(mode);
     },
     toggleLegs: () => command({ toggleLegs: true }),
-    inBuilder: () => !vab.hidden || document.getElementById('mission-summary').open,
+    inBuilder: () => !vab.hidden,
     reset: () => setStart(false),
     toggleMap: () => {
       mapView = !mapView;
@@ -189,7 +190,7 @@ function start() {
     setStart(nextOrbit);
     flight.focus({ preventScroll: true });
   }
-  const builder = createBuilder(vab, createHangar, built => {
+  builder = createBuilder(vab, createHangar, built => {
     vehicle = built;
     openFlight(false);
   }, staging.update);
@@ -251,7 +252,7 @@ function start() {
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
-    const paused = document.hidden || !vab.hidden || document.getElementById('mission-summary').open || Boolean(snapshot.mission.result);
+    const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
     renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused });
     mapHud(map, snapshot);

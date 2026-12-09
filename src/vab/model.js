@@ -1,24 +1,12 @@
-import { Group, Mesh, MeshBasicMaterial, TorusGeometry } from 'three';
 import { partMeshes } from '../render/partMeshes.js';
 import { disposeRocket } from '../render/rocketView.js';
 import { mountIndex } from './placement.js';
 import { tween } from './tween.js';
 
 const origin = { x: 0, y: 0, z: 0 };
-const releaseInk = new MeshBasicMaterial({ color: 0xe0ab62 });
 
 export function vabMeshes(parts) {
-  const group = partMeshes(parts, origin);
-  for (const part of parts.filter(p => p.id === 'capsule-mount')) {
-    const node = new Group();
-    node.name = part.key;
-    node.position.set(part.x, part.y, part.z);
-    const ring = new Mesh(new TorusGeometry(part.diameter / 2, 0.065, 8, 32), releaseInk);
-    ring.rotation.x = Math.PI / 2;
-    node.add(ring);
-    group.add(node);
-  }
-  return group;
+  return partMeshes(parts, origin);
 }
 
 export function craftModel(vehicle) {
@@ -38,7 +26,7 @@ export function craftModel(vehicle) {
       const material = mesh.material;
       if (!tint.has(material)) {
         const bright = material.clone();
-        if (bright.emissive) bright.emissive.setHex(0x416457);
+        if (bright.emissive) bright.emissive.setHex(0x39e9a0);
         else bright.color.setHex(0xabffd7);
         tint.set(material, bright);
       }
@@ -83,9 +71,9 @@ export function craftModel(vehicle) {
       const view = coreViews[Math.min(index, coreViews.length - 1)];
       return view ? view.y.value - view.part.y : 0;
     },
-    highlight(hover, selected) {
+    highlight(hover, selected, stageKeys) {
       for (const { part, meshes } of views) {
-        const active = part === hover || (selected?.index != null
+        const active = stageKeys?.size ? stageKeys.has(part.key) : part === hover || (selected?.index != null
           ? mountIndex(part) === selected.index : part.key === selected?.key);
         for (const { mesh, material } of meshes) mesh.material = active ? tint.get(material) : material;
       }

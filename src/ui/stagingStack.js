@@ -15,7 +15,11 @@ const names = { 'sea-level': 'Core engine', vacuum: 'Vacuum engine', 'booster-cl
   srb: 'Solid booster', radial_decoupler: 'Radial release', decoupler: 'Stack release', chutes: 'Parachutes' };
 const n = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
-export function createStagingStack(root, edit, toggleLock) {
+export function chipPartKeys(group = []) {
+  return new Set(group.map(part => part.key));
+}
+
+export function createStagingStack(root, edit, toggleLock, highlight = () => {}) {
   root.innerHTML = `<header><h2>Staging</h2><button data-op="add" title="Add empty stage" aria-label="Add empty stage">+</button></header>
     <div class="stage-scroll"></div>
     <button class="stage-lock" data-op="lock" title="Toggle stage lock (Alt+L)" aria-pressed="false">
@@ -25,6 +29,17 @@ export function createStagingStack(root, edit, toggleLock) {
   let rows, live, previous, dragged, wasFlying, budgetTime = -Infinity;
   let readouts = [], budgets = [];
 
+  let hovered = null;
+  function setHover(chip) {
+    if (hovered === chip) return;
+    hovered = chip;
+    const card = chip?.closest('[data-stage]');
+    const groups = card ? rows.find(row => row.index === Number(card.dataset.stage)).groups : live;
+    highlight(chipPartKeys(chip ? groups[Number(chip.dataset.chip)] : []));
+  }
+  root.addEventListener('pointerover', event => setHover(event.target.closest('[data-chip]')));
+  root.addEventListener('pointerout', event => setHover(root.contains(event.relatedTarget)
+    ? event.relatedTarget.closest('[data-chip]') : null));
   function move(group, from, to) {
     if (group && Number.isInteger(to)) edit({ type: 'move', key: group[0].key, from, to });
   }
@@ -88,6 +103,7 @@ export function createStagingStack(root, edit, toggleLock) {
 
   function draw(state, flying) {
     dragged = null;
+    setHover(null);
     rows = stagingRows(state);
     live = flying ? operatingGroups(state) : [];
     const atBottom = !previous || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 3;
@@ -142,6 +158,7 @@ export function createStagingStack(root, edit, toggleLock) {
   }
   return {
     update,
+    clearHover: () => setHover(null),
     revealNext() { scroll.scrollTop = scroll.scrollHeight; },
     setLocked(value) {
       lock.setAttribute('aria-pressed', String(value));

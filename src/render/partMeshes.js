@@ -1,5 +1,5 @@
 import { hullProfile } from '../rocket/hull.js';
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, TorusGeometry } from 'three';
 
 const paint = (color, metalness = 0.15) => new MeshStandardMaterial({ color, metalness, roughness: 0.48 });
 const ivory = paint(0xe3ece8);
@@ -22,14 +22,18 @@ export function partMeshes(parts, pivot) {
   const group = new Group();
   group.userData.legs = [];
   for (const part of parts) {
-    if (part.height === 0 && part.type !== 'landing_legs') continue;
+    if (part.height === 0 && part.type !== 'landing_legs' && part.id !== 'capsule-mount') continue;
     const node = new Group();
     node.name = part.key;
     node.position.set(part.x - pivot.x, part.y - pivot.y, part.z - pivot.z);
     if (part.outward) node.rotation.y = -Math.atan2(part.outward.z, part.outward.x);
     const r = part.diameter / 2, h = part.height;
     group.add(node);
-    if (part.type === 'radial_decoupler' || part.type === 'fin') {
+    if (part.id === 'capsule-mount') {
+      const ring = new Mesh(new TorusGeometry(r, 0.065, 8, 32), amber);
+      ring.rotation.x = Math.PI / 2;
+      node.add(ring);
+    } else if (part.type === 'radial_decoupler' || part.type === 'fin') {
       const fin = part.type === 'fin';
       const mesh = new Mesh(new BoxGeometry(fin ? part.diameter : 0.33, h, fin ? 0.08 : 0.50), fin ? steel : amber);
       if (fin) mesh.position.x = r;
@@ -47,6 +51,7 @@ export function partMeshes(parts, pivot) {
         cylinder(node, r * top, r * bottom, h * size, h * (center - 0.5), material);
       }
     }
+    node.traverse(item => { item.userData.partKey = part.key; });
   }
   return group;
 }

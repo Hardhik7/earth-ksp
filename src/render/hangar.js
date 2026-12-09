@@ -3,6 +3,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, RingGeometry, Scene,
   SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
+import { outsidePreview } from '../vab/dragPreview.js';
 import { bindGestures } from '../vab/gestures.js';
 import { craftModel } from '../vab/model.js';
 import { createViewport } from '../vab/viewport.js';
@@ -38,6 +39,8 @@ export function createHangar(container, actions) {
   const target = new Vector3();
   const targetY = tween(0), clearance = tween(0);
   const viewport = createViewport({ canvas, scene, camera, center: target, actions });
+  const outside = outsidePreview();
+  let placement, settings;
   let model, frame = null;
   let size = 10, zoom = 1, azimuth = 0.62, elevation = 0.19;
   let showCom = false, fitCommitted = false;
@@ -97,7 +100,11 @@ export function createHangar(container, actions) {
 
   new ResizeObserver(draw).observe(container);
   bindGestures(canvas, {
-    point: viewport.point, click: viewport.click, cancel: actions.cancel, draw,
+    outside(event) {
+      if (event && placement?.moving) outside.show(placement, settings, event, camera);
+      else outside.hide();
+    },
+    hit: viewport.hit, grab: actions.grab, release: viewport.release, point: viewport.point, click: viewport.click, cancel: actions.cancel, draw,
     orbit(dx, dy) {
       azimuth += dx * 0.01;
       elevation = Math.max(0.02, Math.min(1.35, elevation + dy * 0.008));
@@ -156,7 +163,10 @@ export function createHangar(container, actions) {
     viewport.setModel(model, vehicle);
     draw();
   }
-  return { update, configure(held, options, selected) {
+  return { update, highlight(keys) { viewport.highlight(keys); draw(); }, configure(held, options, selected) {
+    if (placement !== held) outside.clear();
+    placement = held;
+    settings = options;
     viewport.configure(held, options, selected);
     canvas.classList.toggle('placing', Boolean(held));
     draw();

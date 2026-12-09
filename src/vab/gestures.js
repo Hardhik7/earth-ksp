@@ -1,4 +1,4 @@
-export function bindGestures(canvas, { point, orbit, click, cancel, draw }) {
+export function bindGestures(canvas, { point, orbit, click, cancel, draw, hit, grab, release, outside }) {
   let drag = null;
   const local = event => {
     const rect = canvas.getBoundingClientRect();
@@ -9,29 +9,46 @@ export function bindGestures(canvas, { point, orbit, click, cancel, draw }) {
     if (drag && event.pointerId !== drag.id) return;
     if (drag) {
       const { clientX: x, clientY: y } = event;
-      if (Math.hypot(x - drag.startX, y - drag.startY) >= 5) drag.orbiting = true;
+      const delta = Math.hypot(x - drag.startX, y - drag.startY);
+      if (drag.part && !drag.moving && delta > 5) {
+        drag.moving = grab(drag.part);
+        drag.part = null;
+      }
+      if (!drag.part && !drag.moving && delta >= 5) drag.orbiting = true;
       if (drag.orbiting) {
         orbit(drag.lastX - x, y - drag.lastY);
         drag.lastX = x;
         drag.lastY = y;
       }
     }
-    point(drag?.orbiting ? null : local(event));
+    const position = local(event);
+    outside?.(drag?.moving && !position ? event : null);
+    point(drag?.orbiting ? null : position);
     draw();
   }
-  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  function abort() {
+    if (drag?.moving) { cancel(); drag = null; point(null); draw(); }
+  }
+  canvas.ownerDocument?.addEventListener('keydown', event => { if (event.key === 'Escape') abort(); });
+  canvas.addEventListener('contextmenu', event => { event.preventDefault(); abort(); });
+  canvas.addEventListener('mousedown', event => { if (event.button === 2) abort(); });
   canvas.addEventListener('pointerdown', event => {
     if (drag || !event.isPrimary || ![0, 2].includes(event.button)) return;
     drag = { id: event.pointerId, button: event.button, orbiting: false,
       startX: event.clientX, lastX: event.clientX, startY: event.clientY, lastY: event.clientY };
+    point(local(event));
+    draw();
+    drag.part = event.button === 0 && hit?.();
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', event => {
     if (drag?.id !== event.pointerId || drag.button !== event.button) return;
     move(event);
-    const clean = !drag.orbiting && local(event);
+    const moving = drag.moving;
+    const clean = !moving && !drag.orbiting && local(event);
     drag = null;
+    if (moving) release();
     if (clean) {
       if (event.button === 2) cancel();
       else click();
@@ -39,7 +56,7 @@ export function bindGestures(canvas, { point, orbit, click, cancel, draw }) {
     point(local(event));
     draw();
   });
-  function clear() { drag = null; point(null); draw(); }
+  function clear() { abort(); drag = null; point(null); draw(); }
   canvas.addEventListener('pointercancel', clear);
   canvas.addEventListener('lostpointercapture', () => { if (drag) clear(); });
   canvas.addEventListener('pointerleave', () => { if (!drag) clear(); });

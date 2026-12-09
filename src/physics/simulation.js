@@ -4,7 +4,7 @@ import { SOI_WARP_LEAD, soiCrossingTime } from './encounter.js';
 import { advanceDebris, coastDebris, railsBoundary } from './debris.js';
 import { impactPosition } from './events.js';
 import { railsContactTime } from './railsContact.js';
-import { advanceFlight } from './flight.js';
+import { advanceFlight, followGround } from './flight.js';
 import { recordFlight, updateThermal } from './recovery.js';
 import { orbitalElements } from './orbit.js';
 import { poweredSegment, initFeeds, importTotals, syncTotals } from '../rocket/feeds.js';
@@ -94,14 +94,30 @@ export function simulateFlight(initialState) {
     if (!state.crashed && commands.throttle !== undefined) state.throttle = clamp01(commands.throttle);
   }
 
+  function advanceWreck(state, dt) {
+    const wreck = { ...state, stage: state.activeStage, fuel: 0, ablator: 0, dryMass: state.wetMass,
+      diameter: dragDiameter(state), nodes: state.vehicle.slice(state.activeStage).flatMap(stage => stage.nodes),
+      pivot: vec(0, state.vehicle[state.activeStage].base + state.comY) };
+    advanceDebris(wreck, dt, state.time, state.vehicle);
+    for (const key of ['position', 'velocity', 'attitude', 'landed', 'dominantBody']) state[key] = wreck[key];
+  }
+
   function step(commands = {}, dt = PHYSICS_STEP) {
-    if (state.mission.result) return;
     rails = null;
     reachedRailsBoundary = false;
     applyCommands(commands);
     let remaining = dt;
-    while (remaining > 0 && !state.mission.result) {
+    while (remaining > 0) {
       const slice = Math.min(PHYSICS_STEP, remaining);
+      if (state.mission.result) {
+        if (state.cheats?.freezePhysics) return;
+        if (state.mission.result !== 'Reentry Burnup') followGround(state, slice);
+        else advanceWreck(state, slice);
+        for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle);
+        state.time += slice;
+        remaining -= slice;
+        continue;
+      }
       state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * slice);
       if (state.cheats?.freezePhysics) {
         state.angularVelocity = steeringRate(state, commands, slice);
@@ -110,6 +126,7 @@ export function simulateFlight(initialState) {
         const flown = advanceFlight(state, slice, commands);
         for (const debris of state.debris) advanceDebris(debris, flown, state.time, state.vehicle);
         state.time += flown;
+        if (flown < slice && state.mission.result) { remaining -= flown; continue; }
       }
       remaining -= slice;
     }

@@ -167,6 +167,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   return {
     draw,
     project,
+    highlight: rocket.highlight,
     resetCamera: (orbit, height) => {
       freeCam.exit();
       reset(orbit, height);

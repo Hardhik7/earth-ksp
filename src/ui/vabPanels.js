@@ -30,8 +30,8 @@ export function palette(editor, { category, side, symmetry, crossfeed }, held) {
   const host = isRadialHost(editor.selected);
   const controls = [];
   if (held ? !held.radial && !held.moving : items.some(id => !radialNames[id])) controls.push(pair('side', [['above', 'Above'], ['below', 'Below']], side, 'Insert'));
-  if (held?.radial || items.some(id => radialNames[id])) controls.push(pair('symmetry', counts, symmetry, 'Symmetry'));
-  if (hasMount || held?.id === 'liquid') controls.push(feed('feed', crossfeed));
+  if (held?.radial) controls.push(pair('symmetry', counts, symmetry, 'Symmetry'));
+  if (held?.id === 'liquid') controls.push(feed('feed', crossfeed));
   if (held && !held.moving) controls.push(button('place-selected', 'Place at sidebar selection',
     held.radial ? 'Attach to selected' : 'Insert ' + side, held.radial && !host ? 'disabled' : ''));
   const cards = items.map(id => {
@@ -54,27 +54,9 @@ export function palette(editor, { category, side, symmetry, crossfeed }, held) {
   };
 }
 
-function radialRow(mount, index, selected, active) {
-  const kind = mountKind(mount);
-  const attr = `data-index="${index}"`;
-  const title = radialNames[kind];
-  const tools = selected ? `<div class="vab-mount-tools">
-    ${pair('mount-symmetry', counts, mount.symmetry, title + ' symmetry', attr)}
-    ${kind === 'liquid' ? feed('mount-feed', Boolean(mount.crossfeed), attr) : ''}
-    ${button('unmount', 'Remove ' + title, 'Remove', attr)}</div>` : '';
-  return `<div class="vab-mount">${button('select-mount', 'Select ' + title, mount.symmetry + '× ' + title, attr + ' ' + pressed(active))}${tools}</div>`;
-}
-
-export function stackRows(editor, selectedMount) {
-  const { core, radial } = editor.craft;
-  if (!core.length) return '<p class="vab-empty">The core is empty. Insert a part from the catalog.</p>';
-  return core.map((spec, i) => {
-    const part = catalog[spec.id], selected = spec === editor.selected;
-    const stage = spec.section;
-    const heading = core[i + 1]?.section !== stage ? `<h3>Stage ${stage + 1}</h3>` : '';
-    const row = button('select', 'Select ' + part.name, icon(part.type) + part.name,
-      `class="vab-core-part" data-key="${spec.key}" ${pressed(selected)}`);
-    const mounts = radial.map((m, j) => m.parent === spec.key ? radialRow(m, j, selected, j === selectedMount) : '').join('');
-    return heading + `<article class="vab-node${selected ? ' selected' : ''}">${row}${mounts}</article>`;
-  }).reverse().join('');
+export function mountControls(mount, index) {
+  if (!mount) return '';
+  const attr = 'data-index="' + index + '"';
+  return pair('mount-symmetry', counts, mount.symmetry, 'Symmetry', attr) +
+    (mountKind(mount) === 'liquid' ? feed('mount-feed', Boolean(mount.crossfeed), attr) : '');
 }

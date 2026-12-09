@@ -8,6 +8,21 @@ import { computeVehicleExtent } from './plasmaGeometry.js';
 import { createPlumeEffect } from './plumeEffect.js';
 import { createSmokeEffect } from './smokeEffect.js';
 
+const highlights = new WeakMap();
+export function highlightStack(group, keys) {
+  group.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const original = mesh.userData.originalMaterial ??= mesh.material;
+    if (!keys.has(mesh.userData.partKey)) { mesh.material = original; return; }
+    if (!highlights.has(original)) {
+      const bright = original.clone();
+      bright.emissive.setHex(0x39e9a0);
+      highlights.set(original, bright);
+    }
+    mesh.material = highlights.get(original);
+  });
+}
+
 export function createStackView(vehicle) {
   const group = new Group();
   const views = vehicle.map(stage => partMeshes(stage.nodes, { x: 0, y: stage.base, z: 0 }));
@@ -59,6 +74,7 @@ export function createRocketView(scene) {
   root.add(visual);
   visual.add(plume.group, plasma.group, canopy.group);
   scene.add(root, smoke.mesh);
+  let keys = new Set();
   let vehicle;
   let rocket;
   let detached = [];
@@ -70,6 +86,7 @@ export function createRocketView(scene) {
       vehicle = state.vehicle;
       rocket = createStackView(vehicle);
       visual.add(rocket.group);
+      highlightStack(rocket.group, keys);
     }
     placeRelative(root, state.position, origin);
     attitude(rocket.group, state.attitude);
@@ -94,6 +111,7 @@ export function createRocketView(scene) {
     }
   };
 
+  update.highlight = next => { keys = next; if (rocket) highlightStack(rocket.group, keys); };
   update.dispose = () => {
     if (rocket) disposeRocket(rocket.group);
     detached.forEach(disposeRocket);

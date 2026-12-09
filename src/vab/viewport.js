@@ -10,6 +10,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
   tip.hidden = true;
   canvas.parentElement.append(tip);
   let model, nodes = [], markers, ghost, pointer, held, options, selected;
+  let stageKeys = new Set();
   let hover, target, snapPoint, upperFace = false, pointerChanged = true;
   function resetSlot() {
     target = null;
@@ -65,7 +66,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
     } else target = null;
     pointerChanged = false;
     if (!markers.group.visible) model.openSlot(null, 0, now);
-    model.highlight(hover, held ? null : selected);
+    model.highlight(hover, held ? null : selected, stageKeys);
     if (!pointer) { ghost?.hide(); return; }
     if (held) {
       plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(direction), center);
@@ -73,10 +74,14 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
       if (held.radial) {
         const parts = held.radialPreview(target, options);
         if (target) pos.set(0, 0, 0);
-        else pos.sub(new Vector3(parts[0].x, parts[0].y, parts[0].z));
+        else {
+          const anchor = parts.find(p => p.key === held.anchorKey) ?? parts[0];
+          pos.sub(new Vector3(anchor.x, anchor.y, anchor.z));
+        }
         ghost.show(parts, target ? target.parent + '/' + options.symmetry : 'loose', pos, Boolean(target));
       } else {
         if (target) pos.set(0, target.y + held.height / 2, 0);
+        else if (held.anchorKey) pos.y -= held.stackParts.find(p => p.key === held.anchorKey).y;
         ghost.show(held.stackParts, held.id, pos, Boolean(target));
       }
     } else if (hover) {
@@ -87,6 +92,9 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
     }
   }
   return { setModel, configure, refresh,
+    hit: () => !held && hover,
+    highlight(keys) { stageKeys = keys; },
+    release() { if (held && target) actions.drop(target); else actions.discard(); },
     get previewHeight() { return held && !held.radial && target ? held.height : 0; },
     get heldHeight() { return held && !held.radial ? held.height : 0; },
     point(value) {
