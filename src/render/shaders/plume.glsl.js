@@ -7,52 +7,65 @@ uniform float uLength;
 uniform float uVacuumBlend;
 uniform float uLayer;
 uniform float uTime;
-uniform vec2 uPlumeBend;
 
 varying vec2 vUv;
+varying float vAxial;
 varying vec3 vWorldNormal;
 varying vec3 vViewDir;
 
+float evalProfile(float t, float angle) {
+  float tp = max(t, 0.0001);
+  float seaRadius;
+  float vacRadius;
+  if (uLayer < 0.5) {
+    float pinch = 1.0 - 0.14 * sin(t * 14.0) * exp(-t * 2.0);
+    seaRadius = 0.78 * mix(1.0, 0.40, pow(tp, 1.05)) * pinch;
+    vacRadius = 0.82 + 1.45 * pow(tp, 0.66);
+  } else if (uLayer < 1.5) {
+    float pinch = 1.0 - 0.10 * sin(t * 12.0) * exp(-t * 2.0);
+    seaRadius = 0.98 * mix(1.0, 0.56, pow(tp, 1.12)) * pinch;
+    vacRadius = 0.98 + 2.75 * pow(tp, 0.58);
+  } else {
+    seaRadius = 1.15 * mix(1.0, 0.82, pow(tp, 1.08));
+    vacRadius = 1.08 + 4.15 * pow(tp, 0.54);
+  }
+  float baseR = uNozzleRadius * mix(seaRadius, vacRadius, uVacuumBlend);
+  float wave = sin(t * 16.0 - uTime * 34.0 + angle * 3.0) * 0.5
+             + sin(t * 27.0 - uTime * 48.0 - angle * 2.0) * 0.5;
+  float flutter = 1.0 + wave * 0.042 * smoothstep(0.0, 0.25, t) * (1.0 - 0.65 * uVacuumBlend);
+  return baseR * flutter;
+}
+
 void main() {
   vUv = uv;
-  float angle = uv.x * TWO_PI;
-  vec2 radial = vec2(cos(angle), sin(angle));
+  vAxial = uv.y;
+  float angle = uv.x * 6.28318530718;
+
   vec3 localPos;
   vec3 localNormal;
   if (uv.y < 0.0) {
-    float throatScale = mix(0.80, 1.04, uLayer * 0.5);
-    vec2 throatXZ = position.xz * uNozzleRadius * throatScale;
-    localPos = vec3(throatXZ.x, position.y, throatXZ.y);
+    float throatScale = mix(0.76, 1.04, clamp(uLayer * 0.5, 0.0, 1.0));
+    localPos = vec3(position.x * uNozzleRadius * throatScale, position.y, position.z * uNozzleRadius * throatScale);
     localNormal = vec3(0.0, -1.0, 0.0);
   } else {
-    float t = uv.y;
-    float nozzle = mix(0.78, 1.05, uLayer * 0.5);
-    float seaGrowth = mix(-0.26, 0.34, uLayer * 0.5);
-    float vacGrowth = mix(1.65, 4.15, uLayer * 0.5);
-    float flare = sqrt(t + 0.04);
-    float growth = mix(seaGrowth, vacGrowth, uVacuumBlend);
-    float earlyPinch = 0.07 * sin(t * 47.0) * (1.0 - smoothstep(0.05, 0.33, t));
-    float billow = sin(t * 17.0 - uTime * 22.0 + angle * 3.0)
-                 + 0.5 * sin(t * 31.0 - uTime * 35.0 - angle * 2.0);
-    float turbulence = (1.0 - smoothstep(0.94, 1.0, uVacuumBlend)) * smoothstep(0.28, 0.74, t);
-    float radius = uNozzleRadius * (nozzle + growth * (flare - 0.2)
-      - earlyPinch * (1.0 - uVacuumBlend)) * (1.0 + 0.13 * billow * turbulence);
+    float t = clamp(uv.y, 0.0, 1.0);
+    float r = evalProfile(t, angle);
+    float dt = 0.015;
+    float tA = max(0.0, t - dt);
+    float tB = min(1.0, t + dt);
+    float drdt = (evalProfile(tB, angle) - evalProfile(tA, angle)) / max(0.001, tB - tA);
 
-    float bendScale = uLength * 0.72;
-    vec2 flutter = vec2(sin(t * 24.0 - uTime * 39.0), cos(t * 19.0 - uTime * 33.0));
-    flutter *= uNozzleRadius * 0.16 * smoothstep(0.35, 1.0, t) * (1.0 - uVacuumBlend);
-    localPos = vec3(radial.x * radius, -t * uLength, radial.y * radius);
-    localPos.xz += uPlumeBend * (t * t) * bendScale + flutter;
-
-    float radiusSlope = uNozzleRadius * growth / (2.0 * flare);
-    float axisSlope = dot(radial, uPlumeBend) * (2.0 * t * bendScale);
-    localNormal = vec3(radial.x * uLength, radiusSlope + axisSlope, radial.y * uLength);
+    vec2 dirXZ = vec2(cos(angle), sin(angle));
+    localPos = vec3(dirXZ.x * r, -t * uLength, dirXZ.y * r);
+    localNormal = normalize(vec3(dirXZ.x * uLength, drdt, dirXZ.y * uLength));
   }
 
   vec4 worldPos = modelMatrix * vec4(localPos, 1.0);
   vWorldNormal = normalize(mat3(modelMatrix) * localNormal);
-  vViewDir = cameraPosition - worldPos.xyz;
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
+  vViewDir = normalize(cameraPosition - worldPos.xyz);
+
+  vec4 mvPosition = viewMatrix * worldPos;
+  gl_Position = projectionMatrix * mvPosition;
 
   #include <logdepthbuf_vertex>
 }
@@ -71,71 +84,86 @@ uniform float uLayer;
 uniform float uTime;
 
 varying vec2 vUv;
+varying float vAxial;
 varying vec3 vWorldNormal;
 varying vec3 vViewDir;
 
-float hashCell(vec2 cell) {
-  vec3 p = fract(vec3(mod(cell.x, 8.0), cell.y, cell.y) * vec3(0.1031, 0.1030, 0.0973));
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
   p += dot(p, p.yzx + 33.33);
   return fract((p.x + p.y) * p.z);
 }
 
-float noiseField(vec2 xy) {
-  vec2 i = floor(xy);
-  vec2 f = fract(xy);
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hashCell(i), hashCell(i + vec2(1.0, 0.0)), f.x),
-    mix(hashCell(i + vec2(0.0, 1.0)), hashCell(i + vec2(1.0, 1.0)), f.x), f.y);
+  return mix(
+    mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
 }
 
 void main() {
-  float t = max(0.0, vUv.y);
-  float face = abs(dot(normalize(vWorldNormal), normalize(vViewDir)));
-  float edge = smoothstep(0.0, 0.65, face);
-  float throttle = smoothstep(0.0, 0.08, uThrottle) * (0.3 + 0.7 * sqrt(uThrottle));
-  float vacuum = smoothstep(0.94, 1.0, uVacuumBlend);
-  float throat = exp(-t * 24.0);
-  float glow = 0.0;
+  float ndotv = abs(dot(normalize(vWorldNormal), normalize(vViewDir)));
+  float edgePower = mix(1.05, 1.95, uVacuumBlend);
+  float edgeSoft = pow(max(0.0001, clamp(ndotv * 1.55, 0.0, 1.0)), edgePower) * smoothstep(0.0, 0.03, ndotv);
+  float rApprox = sqrt(max(0.0, 1.0 - ndotv * ndotv));
 
-  // Pressure shortens the standing shock train and dims the individual nodes.
-  float shockEnd = mix(0.35, 0.10, smoothstep(0.0, 0.65, uVacuumBlend));
-  if (vUv.y >= 0.0 && t < shockEnd && uLayer < 1.5) {
-    float cell = abs(fract(t * mix(10.0, 8.0, uThrottle)) * 2.0 - 1.0);
-    float radius = sqrt(max(0.0, 1.0 - face * face));
-    float front = 1.0 - smoothstep(0.035, 0.18, abs(cell - radius));
-    float node = (1.0 - smoothstep(0.02, 0.32, cell)) * (1.0 - smoothstep(0.05, 0.45, radius));
-    float confined = (1.0 - smoothstep(0.42 * shockEnd, shockEnd, t))
-      * (1.0 - smoothstep(0.04, 0.65, uVacuumBlend));
-    glow = (0.38 * front + 0.8 * node) * confined * smoothstep(0.08, 0.35, uThrottle);
+  float throttleVis = smoothstep(0.0, 0.05, uThrottle) * (0.24 + 0.76 * pow(max(0.0001, uThrottle), 0.56));
+  float angle = vUv.x * 6.28318530718;
+  float t = max(0.0, vAxial);
+
+  vec3 streakCoord = vec3(cos(angle) * 1.6, sin(angle) * 1.6, t * 7.5 - uTime * 19.0);
+  float turb = noise3(streakCoord) * 0.65 + noise3(streakCoord * 2.3 + vec3(4.1, -2.7, 1.9)) * 0.35;
+  float flicker = 0.86 + 0.28 * turb;
+
+  float shockGlow = 0.0;
+  if (vAxial >= 0.0 && uLayer < 1.5) {
+    float shockFreq = mix(4.6, 1.8, uVacuumBlend) * mix(0.86, 1.08, uThrottle);
+    float phase = t * shockFreq + (turb - 0.5) * 0.06;
+    float f = fract(phase);
+    float dLine = abs(abs(f - 0.5) * 2.0 - rApprox) * 5.6;
+    float xShock = exp(-(dLine * dLine));
+    float dCore = (f - 0.5) * 4.1;
+    float dRad = rApprox * 2.6;
+    float nodeSpot = exp(-(dCore * dCore)) * exp(-(dRad * dRad));
+    float shockDecay = exp(-t * 1.75) * (1.0 - smoothstep(0.58, 0.96, t));
+    float shockVis = (1.0 - smoothstep(0.10, 0.68, uVacuumBlend)) * smoothstep(0.06, 0.32, uThrottle);
+    shockGlow = (nodeSpot * 1.9 + xShock * 0.62) * shockDecay * shockVis;
   }
 
-  float axial = 1.0 - smoothstep(0.14, 1.0, t);
-  float gas = axial * mix(0.68, 0.46, uLayer * 0.5);
-  float eddy = 0.5;
-  if (t > 0.28 && vacuum < 1.0) {
-    vec2 stream = vec2(vUv.x * 8.0 + 1.7 * t + uLayer * 2.3, t * 8.0 - uTime * 12.0);
-    float swirl = noiseField(stream);
-    stream += vec2(2.6, 1.1) * swirl;
-    eddy = 0.52 * swirl + 0.31 * noiseField(stream * 2.0 + vec2(3.3, 1.9))
-      + 0.17 * noiseField(stream * 4.0 + vec2(1.7, 5.3));
-    float tail = smoothstep(0.56, 0.98, t);
-    float fray = smoothstep(0.19 + 0.30 * tail, 0.66 + 0.15 * tail, eddy);
-    float tip = mix(0.73, 1.0, smoothstep(0.25, 0.74, eddy));
-    float strands = axial * fray * (1.0 - smoothstep(tip - 0.16, tip, t));
-    gas = mix(gas, strands * 1.28, smoothstep(0.28, 0.54, t) * (1.0 - vacuum));
-  }
+  float throatGlow = vAxial < 0.0 ? 1.1 : exp(-t * mix(9.5, 5.2, uVacuumBlend));
+  float axialFade = vAxial < 0.0
+    ? smoothstep(-1.05, -0.05, vAxial) * 0.9 + 0.35
+    : (1.0 - smoothstep(mix(0.24, 0.14, uVacuumBlend), 1.0, t)) * (0.48 + 0.52 * (1.0 - t));
 
-  float hot = clamp(throat * 0.95 + glow, 0.0, 1.0);
-  vec3 flame = mix(uOuterColor, uMidColor, mix(0.20, 0.94, edge));
-  vec3 upperAir = mix(vec3(0.92, 0.045, 0.33), vec3(1.0, 0.38, 0.19), smoothstep(0.32, 0.74, eddy));
-  flame = mix(flame, upperAir, smoothstep(0.33, 0.83, uVacuumBlend) * smoothstep(0.04, 0.31, t));
-  flame = mix(flame, mix(vec3(0.43, 0.24, 0.59), uCoreColor, 0.35), vacuum);
-  vec3 color = mix(flame, mix(uCoreColor, vec3(1.0), throat * 0.83), hot);
+  float vacDim;
+  if (uLayer < 0.5) vacDim = mix(1.0, 0.12, uVacuumBlend);
+  else if (uLayer < 1.5) vacDim = mix(0.82, 0.24, uVacuumBlend);
+  else vacDim = mix(0.36, 0.14, uVacuumBlend);
 
-  float layer = uLayer < 0.5 ? 0.75 : (uLayer < 1.5 ? 0.63 : 0.32);
-  float energy = mix(gas + 0.6 * throat + glow, axial * 0.17 + throat * 0.25, vacuum);
-  float opacity = energy * edge * throttle * layer * mix(1.0, 0.46, vacuum);
-  gl_FragColor = vec4(color, min(opacity, 0.92));
+  float layerAlpha = uLayer < 0.5 ? 1.0 : (uLayer < 1.5 ? 0.88 : 0.42);
+  float coreMix = clamp(throatGlow * 0.52 + shockGlow * 0.95, 0.0, 1.0);
+  vec3 seaColor = mix(uMidColor, uCoreColor, coreMix);
+  seaColor = mix(uOuterColor, seaColor, clamp(edgeSoft * 0.85 + coreMix * 0.40, 0.0, 1.0));
+  vec3 vacTint = mix(uMidColor, uOuterColor, 0.35 + 0.45 * t);
+  vacTint = mix(vacTint, vec3(0.45, 0.58, 1.0), 0.26 * uVacuumBlend);
+  vec3 plumeColor = mix(seaColor, vacTint, uVacuumBlend * (0.35 + 0.55 * t));
+
+  float baseBody = axialFade * (0.52 + 0.45 * throatGlow) * flicker;
+  float energy = uLayer < 0.5
+    ? (shockGlow * 1.45 + throatGlow * axialFade * 0.65) * edgeSoft * throttleVis * vacDim
+    : (baseBody + shockGlow * 0.45) * edgeSoft * throttleVis * vacDim * layerAlpha;
+
+  if (energy < 0.003) discard;
+
+  float alpha = clamp(energy * mix(uLayer < 0.5 ? 0.92 : 0.88, 0.20, uVacuumBlend), 0.0, 0.95);
+  vec3 finalColor = uLayer < 0.5 ? plumeColor * clamp(energy * 1.1, 0.0, 1.5) : plumeColor;
+  gl_FragColor = vec4(finalColor, alpha);
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

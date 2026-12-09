@@ -10,7 +10,6 @@ import { computeHeatingIntensity, createPlasmaEffect } from '../src/render/plasm
 import { computePlumeParams, computeVacuumBlend, createPlumeEffect } from '../src/render/plumeEffect.js';
 import { createRocketView } from '../src/render/rocketView.js';
 import { createSmokeEffect, SMOKE_MAX_ALTITUDE } from '../src/render/smokeEffect.js';
-import { CRYO_FRAGMENT_SHADER, CRYO_VERTEX_SHADER } from '../src/render/shaders/cryo.glsl.js';
 import { PLASMA_FRAGMENT_SHADER, PLASMA_VERTEX_SHADER } from '../src/render/shaders/plasma.glsl.js';
 import { PLUME_FRAGMENT_SHADER, PLUME_VERTEX_SHADER } from '../src/render/shaders/plume.glsl.js';
 import { SMOKE_FRAGMENT_SHADER, SMOKE_VERTEX_SHADER } from '../src/render/shaders/smoke.glsl.js';
@@ -19,11 +18,9 @@ const NEW_RENDER_MODULES = [
   'src/render/rocketView.js',
   'src/render/renderer.js',
   'src/render/plumeEffect.js',
-  'src/render/cryoEffect.js',
   'src/render/smokeEffect.js',
   'src/render/plasmaEffect.js',
   'src/render/shaders/plume.glsl.js',
-  'src/render/shaders/cryo.glsl.js',
   'src/render/shaders/smoke.glsl.js',
   'src/render/shaders/plasma.glsl.js',
 ];
@@ -31,7 +28,6 @@ const NEW_RENDER_MODULES = [
 test('all new render shaders include #include <common> and all four logdepthbuf chunks in order', () => {
   const pairs = [
     ['plume', PLUME_VERTEX_SHADER, PLUME_FRAGMENT_SHADER],
-    ['cryo', CRYO_VERTEX_SHADER, CRYO_FRAGMENT_SHADER],
     ['smoke', SMOKE_VERTEX_SHADER, SMOKE_FRAGMENT_SHADER],
     ['plasma', PLASMA_VERTEX_SHADER, PLASMA_FRAGMENT_SHADER],
   ];

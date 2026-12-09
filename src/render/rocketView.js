@@ -95,9 +95,9 @@ export function createRocketView(scene) {
     updateVibration(visual, rocket.group.quaternion, state, options);
     rocket.stack(state.activeStage, state.legsDeployed, state.comY);
     rocket.group.visible = !state.crashed;
-    cryo.update(state, origin, cameraPosition, mapActive, options.warp, sunDirection);
+    cryo.update(state, origin, cameraPosition, mapActive, options.warp);
     canopy.update(state);
-    plume.update(state, options.warp);
+    plume.update(state);
     smoke.update(state, sunDirection, cameraPosition, origin, visual.position);
     plasma.update(state, rocket.group);
     while (detached.length > state.debris.length) disposeRocket(detached.pop());
