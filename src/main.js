@@ -8,6 +8,7 @@ import { createSimulation } from './physics/simulation.js';
 import { createRenderer } from './render/renderer.js';
 import { createHangar } from './render/hangar.js';
 import { createBuilder } from './ui/builder.js';
+import { createStagingStack } from './ui/stagingStack.js';
 import { mapFrame } from './render/trajectory.js';
 import { createControls } from './ui/controls.js';
 import { createHud } from './ui/hud.js';
@@ -24,6 +25,7 @@ import './ui/lunar.css';
 import './ui/instruments.css';
 import './ui/builder.css';
 import './ui/maneuver.css';
+import './ui/stagingStack.css';
 
 const warpRates = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000];
 
@@ -47,6 +49,21 @@ function start() {
   let achieved = 1;
   const cheats = { ...DEFAULT_CHEATS };
   const audio = createEngineAudio();
+  let stageLocked = false;
+  const stageRoot = document.getElementById('staging-stack');
+  const staging = createStagingStack(stageRoot, edit => {
+    if (!vab.hidden) builder.editStages(edit);
+    else {
+      command({ editStage: edit });
+      staging.update(simulation.snapshot(), true);
+    }
+  }, toggleStageLock);
+  function toggleStageLock() {
+    if (document.getElementById('mission-summary').open) return;
+    stageLocked = !stageLocked;
+    staging.setLocked(stageLocked);
+    if (vab.hidden) command({ stageLocked });
+  }
 
   function setHudHidden(next) {
     hudHidden = Boolean(next);
@@ -62,7 +79,11 @@ function start() {
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
     simulation = createSimulation(orbitStart, stack);
-    simulation.mutateState(state => { state.cheats = { ...cheats }; });
+    simulation.mutateState(state => {
+      state.cheats = { ...cheats };
+      state.stageLocked = stageLocked;
+      state.manualStaging = true;
+    });
     focusIndex = 0;
     mapView = false;
     warp = achieved = 1;
@@ -76,6 +97,8 @@ function start() {
   }
 
   const actions = {
+    toggleStageLock,
+    isStageLocked: () => stageLocked,
     inMap: () => mapView,
     isHudHidden: () => hudHidden,
     toggleHud: () => setHudHidden(!hudHidden),
@@ -123,7 +146,8 @@ function start() {
       renderer.resetCamera(patch.dominantBody === 'moon' ? 'lunar-orbit' : !patch.landed, height);
     }
   }
-  const godUi = createGodModeUi(flight, {
+  const rail = flight.querySelector('.flight-rail');
+  const godUi = createGodModeUi(rail, {
     onPreset: id => doTeleport(buildPresetState(id, simulation.snapshot().time)),
     onCustomTeleport: opts => doTeleport(buildCustomTeleport(opts, simulation.snapshot().time)),
     onCheatChange: (key, value) => {
@@ -156,6 +180,7 @@ function start() {
   });
   function openFlight(nextOrbit) {
     vab.hidden = true;
+    rail.append(stageRoot);
     viewport.hidden = flight.hidden = false;
     setHudHidden(false);
     renderer ??= createRenderer(viewport, epoch => {
@@ -164,14 +189,19 @@ function start() {
     setStart(nextOrbit);
     flight.focus({ preventScroll: true });
   }
-  createBuilder(vab, createHangar, built => {
+  const builder = createBuilder(vab, createHangar, built => {
     vehicle = built;
     openFlight(false);
-  });
+  }, staging.update);
+  vab.append(stageRoot);
+  staging.revealNext();
   function openVab() {
     setHudHidden(false);
     viewport.hidden = flight.hidden = true;
     vab.hidden = false;
+    vab.append(stageRoot);
+    builder.refreshStages();
+    staging.revealNext();
     controls.reset();
     audio.silence();
     document.querySelector('.vab-go:not(:disabled)')?.focus({ preventScroll: true });
@@ -228,6 +258,7 @@ function start() {
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);
     navball(snapshot);
+    if (!hudHidden) staging.update(snapshot, true);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
     godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');
   }

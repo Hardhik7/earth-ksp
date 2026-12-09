@@ -1,0 +1,140 @@
+:root {
+  --stage-width: clamp(178px, 16vw, 224px);
+  --stage-edge: clamp(8px, 1.25vw, 18px);
+}
+.staging-stack {
+  pointer-events: auto;
+  width: var(--stage-width);
+  max-height: 72dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font: 11px/1.25 system-ui, sans-serif;
+  background: #101c23f5;
+  border: 1px solid #556469;
+  border-radius: 7px;
+  box-shadow: 0 4px 15px #0005;
+  overflow: hidden;
+}
+.staging-stack > header, .stage-card header, .stage-live header, .stage-lock {
+  display: flex; align-items: center; gap: 6px;
+}
+.staging-stack > header {
+  justify-content: space-between; padding: 4px 7px 4px 10px;
+  background: linear-gradient(#34444a, #25343b);
+  border-bottom: 1px solid #516067;
+}
+.staging-stack h2, .stage-live header {
+  margin: 0; color: #d9e4e3; font: 650 10px/1.3 ui-monospace, Consolas, monospace;
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.staging-stack button {
+  border: 1px solid #56646b; border-radius: 3px; background: #25353c; color: #e1ebe8;
+  line-height: 1; padding: 2px 5px;
+}
+.staging-stack button:hover:not(:disabled) { background: #44575e; }
+.stage-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; overscroll-behavior: contain; }
+.stage-card, .stage-live { margin: 4px; padding: 4px; border: 1px solid #39494f; border-radius: 3px; background: #192830; }
+.stage-card header { min-height: 16px; color: #c4cfcd; font: 10px/1 ui-monospace, Consolas, monospace; }
+.stage-card header strong { color: #f2f5ee; font-size: 12px; }
+.stage-card output { margin-left: auto; color: #aac0bd; white-space: nowrap; font-size: 9px; }
+.stage-next { font-size: 8px; text-transform: uppercase; letter-spacing: .07em; color: #ffcf78; }
+.next-stage { border-color: #be904e; box-shadow: inset 2px 0 #efb44e; background: #2b302b; }
+.stage-drop { border-color: #8fe6c6; background: #28453f; }
+.empty-stage { color: #94a4ab; font-size: 10px; }
+.stage-chip {
+  position: relative; display: flex; align-items: center; gap: 4px; min-height: 23px;
+  border-top: 1px solid #7c979720; color: #dee6e5;
+}
+.stage-chip[draggable=true] { cursor: grab; }
+.stage-chip svg {
+  flex: 0 0 16px; height: 17px; fill: #a5b8bb35; stroke: #d6e4e2;
+  stroke-width: 1.5; stroke-linejoin: round;
+}
+.chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-chip b, .stage-chip small {
+  padding: 1px 3px; border-radius: 3px; background: #2b4046; color: #c7eae0;
+  font: 9px/1.4 ui-monospace, Consolas, monospace; white-space: nowrap;
+}
+.stage-chip small { margin-left: auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; }
+.stage-chip meter { margin: 0 0 0 auto; width: 28%; min-width: 22px; flex-shrink: 0; height: 6px; }
+.stage-arrows {
+  position: absolute; right: 0; display: flex; opacity: 0; gap: 2px; background: #192830;
+}
+.stage-arrows button { padding: 2px 4px; }
+.stage-arrows button:disabled { opacity: .35; }
+.stage-chip:hover .stage-arrows, .stage-chip:focus-within .stage-arrows { opacity: 1; }
+.stage-live header { color: #b2ddc6; font-size: 9px; margin-bottom: 3px; }
+.staging-stack .stage-lock {
+  border: 0; border-top: 1px solid #47575b; border-radius: 0; padding: 7px 9px; color: #ccecd7;
+}
+.stage-lock i { width: 7px; height: 7px; border-radius: 50%; background: #85df9c; box-shadow: 0 0 5px #82dba84d; }
+.stage-lock kbd { margin-left: auto; }
+.stage-lock[aria-pressed=true] i { background: #ffc465; box-shadow: 0 0 5px #ffc46566; }
+.stage-lock[aria-pressed=true] { color: #ffcf89; background: #393327; }
+.vab { right: calc(var(--stage-width) + var(--stage-edge) * 2); }
+.vab > .staging-stack { position: fixed; right: var(--stage-edge); bottom: var(--stage-edge); }
+.flight-rail {
+  position: absolute; top: 54px; bottom: var(--stage-edge); right: var(--stage-edge);
+  width: var(--stage-width); display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+}
+.flight-rail .flight-sidebar { position: static; width: 100%; max-height: 48%; min-height: 0; flex: 0 1 auto; }
+.flight-rail .warp {
+  background: #0c1c25ed; border: 1px solid var(--line); border-radius: 5px; margin: 0; padding: 4px;
+  display: flex; justify-content: space-between; gap: 3px; font-size: 9px;
+}
+.warp .met { color: var(--muted); }
+.warp .met output { color: #dfece4; }
+.flight-rail .god-drawer { position: static; flex: 0 1 auto; max-height: 51%; min-height: 0; }
+.flight-rail .staging-stack { margin-top: auto; }
+.telemetry .bottom-controls { position: relative; inset: auto; margin-top: 6px; align-items: stretch; }
+.telemetry .bindings { justify-content: space-between; border-radius: 4px; padding: 2px; }
+.telemetry .controls-drawer {
+  position: absolute; z-index: 5; top: 100%; left: 0; max-height: 40dvh; overflow: auto; width: min(260px, 86vw);
+}
+@media (max-width: 1130px) and (min-width: 781px) {
+  .vab-workspace { grid-template-columns: minmax(138px, .8fr) minmax(160px, 1.2fr) minmax(155px, .85fr); }
+  .vab-hangar { grid-area: auto; }
+  .vab-presets { grid-template-columns: repeat(4, 1fr); }
+  .vab-presets > span { display: none; }
+}
+@media (max-width: 780px) {
+  .vab { right: 0; bottom: calc(29dvh + var(--stage-edge) * 2); }
+  .vab > .staging-stack { max-height: 29dvh; }
+  .vab-stats {
+    position: fixed; bottom: var(--stage-edge); left: var(--stage-edge);
+    right: calc(var(--stage-width) + var(--stage-edge) * 2);
+    grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 29dvh; overflow: auto;
+  }
+  .vab-stats .vab-stage-budgets { grid-column: 1 / -1; }
+  .flight-instruments { max-width: calc(100% - var(--stage-width) - 36px); flex-wrap: wrap; }
+}
+@media (min-width: 921px) and (min-height: 620px) {
+  .vab {
+    right: 0; padding: var(--stage-edge); align-content: stretch;
+    grid-template-columns: minmax(196px, .82fr) minmax(250px, 2.1fr) minmax(246px, 1fr);
+    grid-template-rows: auto auto minmax(130px, 1fr) auto auto;
+  }
+  .vab-header, .vab-presets { grid-column: 1 / -1; }
+  .vab-workspace { display: contents; }
+  .vab-library { grid-area: 3 / 1 / 5 / 2; }
+  .vab-hangar { grid-area: 3 / 2 / 5 / 3; }
+  .vab-assembly { grid-area: 3 / 3; }
+  .vab-stats { grid-area: 5 / 1 / 6 / 3; }
+  .vab > .staging-stack {
+    position: static; grid-area: 4 / 3 / 6 / 4; place-self: end stretch;
+    width: auto; max-height: min(45dvh, calc(100dvh - 345px));
+  }
+}
+@media (max-width: 550px) {
+  :root { --stage-width: min(42vw, 176px); }
+  .flight-rail { top: 46px; }
+  .flight-instruments { flex-direction: column-reverse; align-items: flex-start; }
+  .flight-instruments .navball { width: min(var(--bezel-width), 44vw); }
+  .flight-rail .warp { flex-wrap: wrap; }
+  .warp .met { flex-basis: 100%; text-align: right; }
+  .stage-card header { flex-wrap: wrap; gap: 3px; }
+  .stage-arrows { position: static; margin-left: auto; opacity: 1; }
+  .stage-arrows button { padding-inline: 3px; }
+}
+@media (hover: none) { .stage-arrows { opacity: 1; position: static; margin-left: auto; } }

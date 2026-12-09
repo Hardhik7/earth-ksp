@@ -6,6 +6,7 @@ import {
 import { bindGestures } from '../vab/gestures.js';
 import { craftModel } from '../vab/model.js';
 import { createViewport } from '../vab/viewport.js';
+import { tween } from '../vab/tween.js';
 
 export function createHangar(container, actions) {
   const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true });
@@ -35,10 +36,31 @@ export function createHangar(container, actions) {
   scene.add(marker);
   const bounds = new Box3();
   const target = new Vector3();
+  const targetY = tween(0), clearance = tween(0);
   const viewport = createViewport({ canvas, scene, camera, center: target, actions });
-  let model;
+  let model, frame = null;
   let size = 10, zoom = 1, azimuth = 0.62, elevation = 0.19;
-  let showCom = false;
+  let showCom = false, fitCommitted = false;
+  let craftHeight = 0, baseY = 0, bottom = 0, top = 0, halfWidth = 0, halfDepth = 0;
+
+  const framingDistance = aspect => size * 1.96 / Math.min(1, aspect / 0.77);
+  const maxDistance = minimum => Math.max(minimum, 180, (craftHeight + viewport.heldHeight) * 4.5);
+
+  function fitTop(y, previewHeight) {
+    const slope = Math.tan(camera.fov * Math.PI / 360);
+    const sin = Math.sin(elevation), cos = Math.cos(elevation);
+    const towardCamera = halfWidth * Math.abs(Math.sin(azimuth)) + halfDepth * Math.abs(Math.cos(azimuth));
+    // Find the distance that keeps the highest projected corner inside the viewport.
+    return (top + previewHeight - y) * (cos / slope + sin) +
+      towardCamera * Math.abs(cos - sin / slope);
+  }
+
+  function aimFrame(previewHeight, manualDistance, now) {
+    const desiredY = previewHeight ? bottom + (craftHeight + previewHeight) * 0.49 : baseY;
+    targetY.aim(desiredY, now);
+    clearance.aim(previewHeight || fitCommitted
+      ? Math.max(0, fitTop(desiredY, previewHeight) - manualDistance) : 0, now);
+  }
 
   function draw() {
     const { clientWidth: width, clientHeight: height } = container;
@@ -49,7 +71,14 @@ export function createHangar(container, actions) {
       renderer.setSize(width, height, false);
     }
     camera.aspect = width / height;
-    const distance = zoom * size * 1.96 / Math.min(1, camera.aspect / 0.77);
+    const now = performance.now();
+    const previewHeight = viewport.previewHeight;
+    const manualDistance = zoom * framingDistance(camera.aspect);
+    aimFrame(previewHeight, manualDistance, now);
+    targetY.advance(now);
+    clearance.advance(now);
+    target.y = targetY.value;
+    const distance = manualDistance + clearance.value;
     const horizontal = Math.cos(elevation) * distance;
     camera.position.set(Math.sin(azimuth) * horizontal, target.y + distance * Math.sin(elevation), Math.cos(azimuth) * horizontal);
     camera.far = distance + size * 20;
@@ -58,8 +87,12 @@ export function createHangar(container, actions) {
     marker.visible = showCom && !bounds.isEmpty();
     marker.quaternion.copy(camera.quaternion);
     marker.scale.setScalar(camera.position.distanceTo(marker.position) * 4.5 / height);
-    viewport.refresh(width, height);
+    viewport.refresh(width, height, now);
+    if (previewHeight !== viewport.previewHeight) aimFrame(viewport.previewHeight, manualDistance, now);
     renderer.render(scene, camera);
+    if (frame === null && (model.moving || targetY.moving || clearance.moving)) {
+      frame = requestAnimationFrame(() => { frame = null; draw(); });
+    }
   }
 
   new ResizeObserver(draw).observe(container);
@@ -73,21 +106,34 @@ export function createHangar(container, actions) {
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
-    zoom = Math.max(0.3, Math.min(3, zoom * Math.exp(event.deltaY * unit * 0.001)));
+    const base = framingDistance(camera.aspect);
+    const minimum = base * 0.3;
+    const distance = (zoom * base + clearance.value) * Math.exp(event.deltaY * unit * 0.001);
+    zoom = Math.max(minimum, Math.min(maxDistance(minimum), distance)) / base;
+    fitCommitted = false;
+    clearance.reset(0);
     draw();
   }, { passive: false });
 
-  function update(vehicle, comY, keepFrame = false) {
+  function update(vehicle, comY, keepFrame = false, fromDrop = false) {
+    const animateDrop = fromDrop && viewport.previewHeight > 0;
+    const previousPositions = animateDrop || (keepFrame && viewport.previewHeight > 0) ? model.positions() : null;
+    const previousDistance = zoom * framingDistance(camera.aspect);
     model?.dispose();
     model = craftModel(vehicle);
     scene.add(model.group);
-    viewport.setModel(model, vehicle);
     marker.position.y = comY;
-    if (keepFrame) { draw(); return; }
+    if (fromDrop) viewport.configure(null);
     bounds.setFromObject(model.group);
     const extent = bounds.getSize(new Vector3());
     const width = Math.max(extent.x, extent.z);
-    const bottom = bounds.isEmpty() ? 0 : bounds.min.y;
+    bottom = bounds.isEmpty() ? 0 : bounds.min.y;
+    top = bottom + extent.y;
+    craftHeight = extent.y;
+    halfWidth = extent.x / 2;
+    halfDepth = extent.z / 2;
+    if (previousPositions) model.restorePositions(previousPositions);
+    if (keepFrame) { viewport.setModel(model, vehicle); return; }
     size = Math.max(5, extent.y, width * 1.2);
     const radius = Math.max(width * 0.77, size * 0.27);
     deck.scale.set(radius, radius, radius);
@@ -98,7 +144,16 @@ export function createHangar(container, actions) {
     grid.position.y = bottom - 0.139 * radius;
     stripe.scale.set(radius * 2, 1, radius);
     stripe.position.set(0, grid.position.y + 0.007, radius * 1.3);
-    target.y = bottom + extent.y * 0.49;
+    baseY = bottom + extent.y * 0.49;
+    fitCommitted = animateDrop;
+    if (animateDrop) {
+      zoom = previousDistance / framingDistance(camera.aspect);
+    } else {
+      zoom = Math.max(0.3, zoom);
+      targetY.reset(baseY);
+      clearance.reset(0);
+    }
+    viewport.setModel(model, vehicle);
     draw();
   }
   return { update, configure(held, options, selected) {

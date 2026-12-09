@@ -6,7 +6,7 @@ import { createVabEditor } from '../rocket/vabEditor.js';
 import { engineering, stackHeight } from '../rocket/vehicle.js';
 import { button, number, palette, stackRows } from './vabPanels.js';
 
-export function createBuilder(root, preview, launch) {
+export function createBuilder(root, preview, launch, updateStages) {
   root.innerHTML = `
     <header class="vab-header">
       <div class="vab-brand"><span class="mission-mark" aria-hidden="true"></span><div>
@@ -58,9 +58,15 @@ export function createBuilder(root, preview, launch) {
   let currentPreset = 1, showCom = false;
   let vehicle, problem, pickedKey, held = null, selectedMount = null;
 
-  function rebuild() {
+  let estimates;
+  function refreshStages() {
+    updateStages({ vehicle, activeStage: 0, actionIndex: -1, emptyStages: editor.craft.emptyStages }, false, estimates);
+  }
+  function rebuild(fromDrop = false, stagesOnly = false) {
     vehicle = compileCraft(editor.craft);
     const stats = engineering(vehicle);
+    estimates = stats.actionDeltaV;
+    refreshStages();
     problem = stackProblem(vehicle);
     find('#vab-check').textContent = problem || (stats.twr > 1 ? 'Ready for the launchpad' : 'Low thrust · liftoff TWR ≤ 1');
     find('.vab-go').disabled = Boolean(problem);
@@ -75,7 +81,7 @@ export function createBuilder(root, preview, launch) {
     for (const node of root.querySelectorAll('[data-action="preset"]')) {
       node.setAttribute('aria-pressed', String(Number(node.dataset.index) === currentPreset));
     }
-    hangar.update(vehicle, stats.comY);
+    if (!stagesOnly) hangar.update(vehicle, stats.comY, false, fromDrop);
   }
 
   function drawEditor() {
@@ -141,7 +147,7 @@ export function createBuilder(root, preview, launch) {
     selectedMount = index;
     held = null;
     currentPreset = null;
-    rebuild();
+    rebuild(true);
     drawEditor();
     revealSelection();
   }
@@ -235,4 +241,9 @@ export function createBuilder(root, preview, launch) {
   });
   rebuild();
   drawEditor();
+  return { refreshStages, editStages(edit) {
+    if (!editor.editStages(edit)) return;
+    currentPreset = null;
+    rebuild(false, true);
+  } };
 }

@@ -1,4 +1,5 @@
 import { section } from './assembly.js';
+import { actionOf, pendingStages } from './stagePlan.js';
 import { attachedParts, syncTotals } from './feeds.js';
 import { massProperties } from './massProperties.js';
 import { add, cross, rotate, scale, vec } from '../physics/vectors.js';
@@ -43,7 +44,7 @@ function lowerAssembly(parts, cut) {
 
 function fire(state, index, grouped = false) {
   const parts = attachedParts(state);
-  const actions = parts.filter(p => p.stageIndex === index);
+  const actions = parts.filter(p => actionOf(state, p) === index);
   const datum = state.vehicle[state.activeStage].base + state.comY;
   const dropped = new Set();
   const mark = nodes => nodes.forEach(p => dropped.add(p));
@@ -105,8 +106,9 @@ function fire(state, index, grouped = false) {
 
 export function fireNext(state) {
   if (state.crashed || state.mission.result) return;
-  const pending = attachedParts(state).filter(p => p.stageIndex > state.actionIndex);
-  let index = Math.min(...pending.map(p => p.stageIndex));
+  const parts = attachedParts(state);
+  const pending = parts.filter(p => actionOf(state, p) > state.actionIndex);
+  let [index] = pendingStages(state, parts);
   // Old grouped VAB callers used throttle to ignite and one release for an entire stage.
   if (state.groupedLaunch && pending.some(p => p.stageIndex === index && p.type === 'radial_decoupler')) {
     const cut = pending.find(p => p.section === state.activeStage && p.type === 'stack_decoupler');
@@ -116,7 +118,7 @@ export function fireNext(state) {
 }
 
 export function igniteOnThrottle(state) {
-  if (state.actionIndex >= 0 || !state.throttle) return;
+  if (state.actionIndex >= 0 || !state.throttle || state.stageLocked || state.manualStaging) return;
   state.groupedLaunch = Boolean(state.vehicle[0].legacyThrottleStaging);
   fireNext(state);
 }

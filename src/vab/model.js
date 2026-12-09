@@ -2,6 +2,7 @@ import { Group, Mesh, MeshBasicMaterial, TorusGeometry } from 'three';
 import { partMeshes } from '../render/partMeshes.js';
 import { disposeRocket } from '../render/rocketView.js';
 import { mountIndex } from './placement.js';
+import { tween } from './tween.js';
 
 const origin = { x: 0, y: 0, z: 0 };
 const releaseInk = new MeshBasicMaterial({ color: 0xe0ab62 });
@@ -43,17 +44,44 @@ export function craftModel(vehicle) {
       }
       meshes.push({ mesh, material });
     });
-    return { part, node, index: core.indexOf(host), meshes };
+    return { part, host, node, index: core.indexOf(host), meshes, y: tween(node.position.y) };
   });
+  const coreViews = views.filter(({ part }) => !part.branch);
+  function advance(now) {
+    for (const { node, y } of views) {
+      y.advance(now);
+      node.position.y = y.value;
+    }
+    group.updateMatrixWorld(true);
+  }
   return {
-    group, parts,
+    group, parts, advance,
+    get moving() { return views.some(({ y }) => y.moving); },
     intersect(ray) {
       const hit = ray.intersectObject(group)[0];
       return hit && { part: owners.get(hit.object), point: hit.point, normal: hit.face.normal };
     },
-    openSlot(slot, height) {
-      for (const { index, node, part } of views) node.position.y = part.y + (slot != null && index >= slot ? height : 0);
-      group.updateMatrixWorld(true);
+    positions() {
+      return new Map(coreViews.map(({ part, node }) => [part.key, node.position.y]));
+    },
+    restorePositions(positions) {
+      for (const { host, node, part, y } of views) {
+        const previous = positions.get(host.key);
+        if (previous !== undefined) node.position.y = part.y + previous - host.y;
+        y.reset(node.position.y);
+      }
+    },
+    openSlot(slot, height, now) {
+      for (const { index, part, y } of views) {
+        const next = part.y + (slot != null && index >= slot ? height : 0);
+        if (now === undefined) y.reset(next);
+        else y.aim(next, now);
+      }
+      if (now === undefined) advance(0);
+    },
+    liftAt(index) {
+      const view = coreViews[Math.min(index, coreViews.length - 1)];
+      return view ? view.y.value - view.part.y : 0;
     },
     highlight(hover, selected) {
       for (const { part, meshes } of views) {

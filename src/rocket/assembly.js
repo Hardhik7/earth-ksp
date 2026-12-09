@@ -66,7 +66,8 @@ export function radialNodes(host, mount, group) {
     const radius = mount.surfaceRadius ?? host.diameter / 2;
     const spacer = mount.surfaceRadius === undefined ? 0.15 : 0.33;
     function attach(node, distance, y) {
-      nodes.push(Object.assign(node, { x: outward.x * distance, y, z: outward.z * distance,
+      nodes.push(Object.assign(node, { mountIndex: group, mountSlot: items.indexOf(node),
+        x: outward.x * distance, y, z: outward.z * distance,
         outward, branch, parent, crossfeed: Boolean(mount.crossfeed) }));
       parent = node.key;
     }
@@ -86,7 +87,7 @@ export function radialNodes(host, mount, group) {
 }
 
 // core is ordered nozzle to tip. Radial parents are instance keys, never catalog IDs.
-export function compileCraft({ core, radial = [], display, legacyThrottleStaging = false }) {
+export function compileCraft({ core, radial = [], display, legacyThrottleStaging = false, emptyStages = [] }) {
   const sections = [[]];
   let base = 0;
   const byKey = new Map();
@@ -117,6 +118,7 @@ export function compileCraft({ core, radial = [], display, legacyThrottleStaging
   let bottom = 0;
   return Array.from({ length: Math.max(sections.length, display?.length ?? 0) }, (_, i) => {
     const stage = section(sections[i] ?? [], bottom, display?.[i]);
+    if (i === 0) stage.emptyStages = [...emptyStages];
     stage.legacyThrottleStaging = legacyThrottleStaging;
     bottom += stage.height;
     return stage;

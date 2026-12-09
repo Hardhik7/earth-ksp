@@ -132,12 +132,12 @@ void main() {
   float sndotv = abs(dot(SN, V));
   float glow = pow(clamp(uIntensity, 0.0, 1.0), 0.68);
 
-  vec3 fierceRed = vec3(2.25, 0.085, 0.001);
-  vec3 blazingOrange = vec3(2.85, 0.34, 0.003);
-  vec3 solarYellow = vec3(3.45, 1.38, 0.08);
-  vec3 whiteHot = vec3(3.95, 3.60, 3.05);
-  vec3 cyanIon = vec3(0.08, 0.98, 3.65);
-  vec3 violetIon = vec3(0.56, 0.16, 3.25);
+  vec3 fierceRed = vec3(1.65, 0.014, 0.009);
+  vec3 blazingOrange = vec3(2.30, 0.14, 0.006);
+  vec3 leadingAmber = vec3(2.80, 0.56, 0.035);
+  vec3 whiteHot = vec3(3.95, 3.60, 3.25);
+  vec3 cyanIon = vec3(0.035, 0.72, 3.65);
+  float orbitalHeat = uOrbital * smoothstep(0.65, 0.95, uIntensity);
 
   float alongFlow = dot(vWorldPos, flow);
   vec3 acrossFlow = vWorldPos - flow * alongFlow;
@@ -161,14 +161,10 @@ void main() {
     float heat = clamp(windward * (0.50 + 0.68 * glow) + 0.18 * (nCoarse - 0.5), 0.0, 1.0);
 
     color = mix(fierceRed, blazingOrange, smoothstep(0.02, 0.36, heat));
-    color = mix(color, solarYellow, smoothstep(0.32, 0.72, heat));
-    color = mix(color, whiteHot, smoothstep(0.68, 0.96, heat) * smoothstep(0.18, 0.85, uIntensity));
+    color = mix(color, leadingAmber, smoothstep(0.75, 1.0, heat) * smoothstep(0.84, 0.99, ndotf));
+    color = mix(color, whiteHot, orbitalHeat * smoothstep(0.96, 0.995, ndotf));
 
-    float ionMask = uOrbital * smoothstep(0.40, 0.96, windward) * (0.44 + 0.56 * fresnel) * (0.65 + 0.35 * nFine);
-    vec3 ionTint = mix(cyanIon, violetIon, smoothstep(0.35, 0.85, nFine) * 0.42);
-    color = mix(color, ionTint, clamp(ionMask * 0.80, 0.0, 0.80));
-
-    alpha = glow * windward * (0.50 + 0.72 * fresnel) * streaks * flick * 0.92;
+    alpha = glow * windward * (0.36 + 0.60 * fresnel) * streaks * flick * 0.72;
   } else if (uMode < 1.5) {
     float wind = dot(SN, flow);
     float windward = smoothstep(-0.08, 0.78, wind);
@@ -184,13 +180,11 @@ void main() {
     float heat = clamp(windward * (0.45 + 0.65 * glow) + 0.20 * (turb - 0.5), 0.0, 1.0);
 
     color = mix(fierceRed, blazingOrange, smoothstep(0.04, 0.38, heat));
-    color = mix(color, solarYellow, smoothstep(0.34, 0.74, heat) * (0.7 + 0.3 * turb));
-    vec3 ionColor = mix(cyanIon, violetIon, smoothstep(0.28, 0.82, fine));
-    float ionWeight = uOrbital * smoothstep(0.25, 0.88, windward) * (0.45 + 0.55 * pow(max(0.0001, 1.0 - sndotv), 1.1));
-    color = mix(color, ionColor, clamp(ionWeight * 0.82, 0.0, 0.82));
-    color = mix(color, whiteHot, smoothstep(0.72, 0.98, heat) * smoothstep(0.22, 0.88, uIntensity));
+    color = mix(color, leadingAmber, smoothstep(0.77, 1.0, heat) * smoothstep(0.86, 0.99, wind));
+    float ionWeight = orbitalHeat * smoothstep(0.94, 0.995, wind) * (0.65 + 0.35 * fine);
+    color = mix(color, cyanIon, ionWeight);
 
-    alpha = glow * windward * limb * (0.65 + 0.48 * turb) * flick * 0.72;
+    alpha = glow * windward * limb * (0.65 + 0.48 * turb) * flick * 0.52;
   } else if (uMode < 2.5) {
     if (vWakeT <= 0.002) discard;
 
@@ -203,9 +197,7 @@ void main() {
     float exit = pow(max(0.0001, 1.0 - vWakeT), 1.45);
     float softEdge = smoothstep(0.0, 0.32, sndotv) * mix(0.68, 1.24, 1.0 - sndotv);
 
-    color = mix(solarYellow, blazingOrange, smoothstep(0.04, 0.42, vWakeT));
-    color = mix(color, fierceRed, smoothstep(0.44, 0.94, vWakeT));
-    color = mix(color, mix(cyanIon, whiteHot, 0.42), uOrbital * exp(-vWakeT * 4.8) * 0.54);
+    color = mix(blazingOrange, fierceRed, smoothstep(0.18, 0.85, vWakeT));
 
     alpha = glow * entry * exit * softEdge * (0.38 + 0.86 * ribbons) * flick * 0.62;
   } else {
@@ -222,7 +214,7 @@ void main() {
     float softEdge = smoothstep(0.0, 0.36, sndotv) * mix(0.64, 1.26, 1.0 - sndotv);
 
     color = mix(blazingOrange, fierceRed, smoothstep(0.10, 0.68, vWakeT));
-    color = mix(color, vec3(1.85, 0.09, 0.001), smoothstep(0.62, 0.98, vWakeT));
+    color = mix(color, vec3(1.25, 0.008, 0.013), smoothstep(0.62, 0.98, vWakeT));
 
     alpha = glow * entry * exit * softEdge * (0.24 + 0.90 * wisp) * flick * 0.48;
   }

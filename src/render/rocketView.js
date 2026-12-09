@@ -1,8 +1,10 @@
 import { Group } from 'three';
+import { RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from '../physics/constants.js';
 import { partMeshes } from './partMeshes.js';
 import { createCanopy } from './canopy.js';
 import { placeRelative } from './floatingOrigin.js';
 import { createPlasmaEffect } from './plasmaEffect.js';
+import { computeVehicleExtent } from './plasmaGeometry.js';
 import { createPlumeEffect } from './plumeEffect.js';
 import { createSmokeEffect } from './smokeEffect.js';
 
@@ -26,34 +28,57 @@ export function disposeRocket(group) {
   group.removeFromParent();
 }
 
+function updateVibration(group, attitude, state, { paused, warp = 1 }) {
+  const solidThrust = state.solidThrust ?? 0;
+  const thrust = (state.liquidThrust ?? 0) + solidThrust;
+  if (paused || warp > RAILS_WARP_THRESHOLD || state.crashed || state.mission?.result || thrust <= 0) {
+    group.position.set(0, 0, 0);
+    return;
+  }
+
+  const twr = thrust / (state.wetMass * SURFACE_GRAVITY);
+  const { radius } = computeVehicleExtent(state.vehicle, state.activeStage);
+  const radiusScale = Math.max(0.85, Math.min(1.2, 0.9 + 0.05 * radius));
+  const solidScale = 1 + 0.2 * solidThrust / thrust;
+  const amplitude = Math.min(0.035, (0.008 + 0.019 * Math.min(1, twr / 2)) * radiusScale * solidScale);
+  const t = state.time;
+  group.position.set(
+    amplitude * (0.45 * Math.sin(t * 91) + 0.25 * Math.cos(t * 143 + 0.7)),
+    amplitude * (0.22 * Math.sin(t * 103 + 1.5) + 0.13 * Math.cos(t * 159)),
+    amplitude * (0.38 * Math.cos(t * 83 + 0.4) + 0.24 * Math.sin(t * 127 + 1.2)),
+  ).applyQuaternion(attitude);
+}
+
 export function createRocketView(scene) {
   const canopy = createCanopy();
   const plume = createPlumeEffect();
   const smoke = createSmokeEffect();
   const plasma = createPlasmaEffect();
   const root = new Group();
-  scene.add(root, smoke.mesh, plume.group, plasma.group, canopy.group);
+  const visual = new Group();
+  root.add(visual);
+  visual.add(plume.group, plasma.group, canopy.group);
+  scene.add(root, smoke.mesh);
   let vehicle;
   let rocket;
   let detached = [];
   const attitude = (view, q) => view.quaternion.set(q.x, q.y, q.z, q.w);
 
-  const update = (state, sunDirection, cameraPosition, origin = state.position) => {
+  const update = (state, sunDirection, cameraPosition, origin = state.position, options = {}) => {
     if (vehicle !== state.vehicle) {
       if (rocket) disposeRocket(rocket.group);
       vehicle = state.vehicle;
       rocket = createStackView(vehicle);
-      root.add(rocket.group);
+      visual.add(rocket.group);
     }
-    placeRelative(rocket.group, state.position, origin);
+    placeRelative(root, state.position, origin);
     attitude(rocket.group, state.attitude);
+    updateVibration(visual, rocket.group.quaternion, state, options);
     rocket.stack(state.activeStage, state.legsDeployed, state.comY);
     canopy.update(state);
-    plume.update(state, vehicle[state.activeStage]);
-    smoke.update(state, sunDirection, cameraPosition);
+    plume.update(state);
+    smoke.update(state, sunDirection, cameraPosition, origin, visual.position);
     plasma.update(state, rocket.group);
-    for (const fx of [plume.group, plasma.group, smoke.mesh]) placeRelative(fx, state.position, origin);
-    if (canopy.group.visible) canopy.group.position.add(rocket.group.position);
     while (detached.length > state.debris.length) disposeRocket(detached.pop());
     for (const [i, piece] of state.debris.entries()) {
       let view = detached[i];

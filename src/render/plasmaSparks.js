@@ -24,14 +24,14 @@ function createRibbonGeometry(maxInstances) {
   const centers = new InstancedBufferAttribute(new Float32Array(maxInstances * 3), 3).setUsage(DynamicDrawUsage);
   const trails = new InstancedBufferAttribute(new Float32Array(maxInstances * 3), 3).setUsage(DynamicDrawUsage);
   const params = new InstancedBufferAttribute(new Float32Array(maxInstances * 4), 4).setUsage(DynamicDrawUsage);
-  const styles = new InstancedBufferAttribute(new Float32Array(maxInstances * 2), 2).setUsage(DynamicDrawUsage);
+  const seeds = new InstancedBufferAttribute(new Float32Array(maxInstances), 1).setUsage(DynamicDrawUsage);
 
   geometry.setAttribute('aCenter', centers);
   geometry.setAttribute('aTrail', trails);
   geometry.setAttribute('aParams', params);
-  geometry.setAttribute('aStyle', styles);
+  geometry.setAttribute('aSeed', seeds);
   geometry.instanceCount = 0;
-  return { geometry, centers, trails, params, styles };
+  return { geometry, centers, trails, params, seeds };
 }
 
 function orthogonalBasis(dir) {
@@ -41,7 +41,7 @@ function orthogonalBasis(dir) {
 }
 
 export function createPlasmaSparks() {
-  const { geometry, centers, trails, params, styles } = createRibbonGeometry(MAX_SPARK_PARTICLES);
+  const { geometry, centers, trails, params, seeds } = createRibbonGeometry(MAX_SPARK_PARTICLES);
   const material = new ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -63,7 +63,7 @@ export function createPlasmaSparks() {
 
   const pool = Array.from({ length: MAX_SPARK_PARTICLES }, () => ({
     age: 0, maxAge: 0.6, baseLen: 8, width: 0.2, dragAccel: 140,
-    seed: 0, colorMix: 0, brightness: 1,
+    seed: 0, brightness: 1,
     pos: vec(), vel: vec(), turb: vec(),
   }));
 
@@ -180,8 +180,6 @@ export function createPlasmaSparks() {
     p.width = Math.max(0.11, minor * (bigChunk ? 0.14 : 0.085) * (0.75 + 0.65 * rand()));
     p.dragAccel = (90 + 210 * rand()) * speedFactor * (0.7 + 0.6 * intensity);
     p.seed = rand();
-    const cyanChance = 0.04 + 0.22 * orbital + 0.08 * clamp01(ablationBoost);
-    p.colorMix = rand() < cyanChance ? (0.74 + 0.26 * rand()) : 0;
     p.brightness = clamp01(0.62 + 0.38 * intensity + 0.25 * ablationBoost);
     p.pos = spawnPos;
     p.vel = add(baseVel, relVel);
@@ -263,13 +261,13 @@ export function createPlasmaSparks() {
       centers.setXYZ(i, p.pos.x - pos.x, p.pos.y - pos.y, p.pos.z - pos.z);
       trails.setXYZ(i, trailDir.x, trailDir.y, trailDir.z);
       params.setXYZW(i, stretch, p.width, ageNorm, p.brightness);
-      styles.setXY(i, p.seed, p.colorMix);
+      seeds.setX(i, p.seed);
     }
 
     centers.needsUpdate = true;
     trails.needsUpdate = true;
     params.needsUpdate = true;
-    styles.needsUpdate = true;
+    seeds.needsUpdate = true;
     geometry.instanceCount = activeCount;
     mesh.visible = true;
   }

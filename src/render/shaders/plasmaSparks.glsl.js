@@ -5,12 +5,11 @@ export const PLASMA_SPARKS_VERTEX_SHADER = /* glsl */ `
 attribute vec3 aCenter;
 attribute vec3 aTrail;
 attribute vec4 aParams;
-attribute vec2 aStyle;
+attribute float aSeed;
 
 varying vec2 vUv;
 varying float vAgeNorm;
 varying float vSeed;
-varying float vColorMix;
 
 void main() {
   vUv = uv;
@@ -18,8 +17,7 @@ void main() {
   float baseWidth = aParams.y;
   vAgeNorm = aParams.z;
   float brightness = aParams.w;
-  vSeed = aStyle.x;
-  vColorMix = aStyle.y;
+  vSeed = aSeed;
 
   float trailMag = length(aTrail);
   vec3 trailDir = trailMag > 1e-5 ? (aTrail / trailMag) : vec3(0.0, -1.0, 0.0);
@@ -58,7 +56,6 @@ uniform float uTime;
 varying vec2 vUv;
 varying float vAgeNorm;
 varying float vSeed;
-varying float vColorMix;
 
 void main() {
   float t = vUv.x;
@@ -79,19 +76,13 @@ void main() {
   float alpha = (head * 1.35 + tail * 0.84 * sputter) * (core + halo) * lifeFade;
   if (alpha < 0.004) discard;
 
-  vec3 warmHead = vec3(3.60, 3.00, 1.40);
-  vec3 warmMid = vec3(3.05, 0.56, 0.01);
-  vec3 warmTail = vec3(2.35, 0.13, 0.002);
+  vec3 warmHead = vec3(2.45, 0.24, 0.012);
+  vec3 warmMid = vec3(2.15, 0.11, 0.008);
+  vec3 warmTail = vec3(1.50, 0.012, 0.012);
   vec3 warmColor = mix(warmHead, warmMid, smoothstep(0.03, 0.28, t));
   warmColor = mix(warmColor, warmTail, smoothstep(0.28, 0.92, t));
 
-  vec3 cyanHead = vec3(1.65, 2.85, 3.80);
-  vec3 cyanMid = vec3(0.10, 1.05, 3.55);
-  vec3 cyanColor = mix(cyanHead, cyanMid, smoothstep(0.04, 0.36, t));
-  cyanColor = mix(cyanColor, warmMid, smoothstep(0.40, 0.92, t));
-
-  vec3 color = mix(warmColor, cyanColor, vColorMix);
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.96));
+  gl_FragColor = vec4(warmColor, clamp(alpha * 0.82, 0.0, 0.85));
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

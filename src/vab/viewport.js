@@ -10,11 +10,12 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
   tip.hidden = true;
   canvas.parentElement.append(tip);
   let model, nodes = [], markers, ghost, pointer, held, options, selected;
-  let hover, target, upperFace = false;
+  let hover, target, snapPoint, upperFace = false, pointerChanged = true;
   function resetSlot() {
-    model?.openSlot(null, 0);
     target = null;
+    snapPoint = null;
     upperFace = false;
+    pointerChanged = true;
   }
   function setModel(next, vehicle) {
     model = next;
@@ -33,8 +34,9 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
     options = settings;
     selected = selection;
   }
-  function refresh(width, height) {
+  function refresh(width, height, now) {
     camera.updateMatrixWorld();
+    model.advance(now ?? 0);
     markers.group.visible = Boolean(held && !held.radial);
     hover = null;
     tip.hidden = true;
@@ -43,20 +45,26 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
       ray.setFromCamera(ndc, camera);
     }
     if (markers.group.visible) {
-      const project = () => markers.project(camera, width, height, target?.index, held.height, upperFace);
+      const project = () => markers.project(camera, width, height, target?.index, model.liftAt, upperFace);
       const projected = project();
-      const near = pointer && nearestNode(pointer, projected);
-      // A handle above the previous gap is already raised by one part height.
-      // Keep it on the upper face when moving the gap to that joint.
-      if (near?.index !== target?.index) upperFace = target != null && near?.index > target.index;
-      target = near ? nodes[near.index] : null;
-      model.openSlot(target?.index, held.height);
-      project();
+      if (pointerChanged) {
+        const near = pointer && (nearestNode(pointer, projected) ||
+          (snapPoint && nearestNode(pointer, [snapPoint])));
+        if (near?.index !== target?.index) {
+          upperFace = target != null && near?.index > target.index;
+          snapPoint = near;
+        }
+        target = near ? nodes[near.index] : null;
+        model.openSlot(target?.index, held.height, now);
+        project();
+      }
     } else if (pointer) {
       const hit = model.intersect(ray);
       if (held) target = hit && radialSurface(hit.part, hit.point, hit.normal);
       else hover = hit?.part;
     } else target = null;
+    pointerChanged = false;
+    if (!markers.group.visible) model.openSlot(null, 0, now);
     model.highlight(hover, held ? null : selected);
     if (!pointer) { ghost?.hide(); return; }
     if (held) {
@@ -78,7 +86,13 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
       tip.style.top = Math.max(0, Math.min(height - tip.offsetHeight, pointer.y + 14)) + 'px';
     }
   }
-  return { setModel, configure, refresh, point(value) { pointer = value; },
+  return { setModel, configure, refresh,
+    get previewHeight() { return held && !held.radial && target ? held.height : 0; },
+    get heldHeight() { return held && !held.radial ? held.height : 0; },
+    point(value) {
+      pointerChanged ||= value?.x !== pointer?.x || value?.y !== pointer?.y;
+      pointer = value;
+    },
     click() {
       if (held && target) actions.drop(target);
       else if (!held && hover) actions.pick(hover);

@@ -3,6 +3,7 @@ import { EARTH_GM, EARTH_RADIUS } from '../physics/constants.js';
 import { attachedParts, importTotals, initFeeds, poweredSegment } from './feeds.js';
 import { massProperties } from './massProperties.js';
 import { fireNext } from './staging.js';
+import { actionOf, pendingStages } from './stagePlan.js';
 
 export function budgetState(vehicle) {
   const state = { vehicle, activeStage: 0, position: vec(), velocity: vec(), angularVelocity: vec(),
@@ -21,10 +22,11 @@ export function burnBudget(source, requested = Infinity) {
     propellant: { ...source.propellant } };
   importTotals(state);
   const deltaV = source.vehicle.map(() => 0);
+  const actionDeltaV = {};
   const stageTwr = source.vehicle.map(() => undefined);
   let time = 0, available = 0;
   if (state.actionIndex < 0) {
-    state.groupedLaunch = Boolean(state.vehicle[0]?.legacyThrottleStaging);
+    state.groupedLaunch = !state.manualStaging && Boolean(state.vehicle[0]?.legacyThrottleStaging);
     fireNext(state);
   }
   while (true) {
@@ -33,13 +35,13 @@ export function burnBudget(source, requested = Infinity) {
     const mass = burn.flow ? massProperties(state).wetMass : 0;
     // Record ignition TWR with the propellant and payload still attached at entry.
     stageTwr[stage] ??= mass ? burn.thrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0;
-    const mounts = attachedParts(state).filter(p => p.type === 'radial_decoupler' && p.stageIndex > state.actionIndex);
-    const next = Math.min(...attachedParts(state).filter(p => p.stageIndex > state.actionIndex).map(p => p.stageIndex));
-    const releasing = mounts.filter(m => m.stageIndex === next);
+    const parts = attachedParts(state);
+    const [next] = pendingStages(state, parts);
+    const releasing = parts.filter(p => p.type === 'radial_decoupler' && actionOf(state, p) === next);
     const spent = releasing.length && releasing.every(m => !state.vehicle[m.section].nodes.some(p =>
       p.branch === m.key && state.propellant[p.key] > 0));
     if (!burn.flow || (spent && !state.groupedLaunch)) {
-      if (!Number.isFinite(next)) break;
+      if (!Number.isFinite(next) || state.crashed || state.mission.result) break;
       fireNext(state);
       continue;
     }
@@ -47,9 +49,10 @@ export function burnBudget(source, requested = Infinity) {
     const dv = -exhaust * Math.log1p(-burn.flow * burn.duration / mass);
     if (available + dv >= requested) return { time: time - mass * Math.expm1(-(requested - available) / exhaust) / burn.flow };
     deltaV[stage] += dv;
+    actionDeltaV[state.actionIndex] = (actionDeltaV[state.actionIndex] ?? 0) + dv;
     time += burn.duration;
     available += dv;
     burn.consume(burn.duration);
   }
-  return { time: Infinity, deltaV, totalDeltaV: available, stageTwr: stageTwr.map(value => value ?? 0) };
+  return { time: Infinity, deltaV, actionDeltaV, totalDeltaV: available, stageTwr: stageTwr.map(value => value ?? 0) };
 }

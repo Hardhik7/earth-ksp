@@ -57,10 +57,8 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
 
   const outputs = Object.fromEntries([
     'altitude', 'altitude-unit', 'surface-speed', 'orbital-speed', 'pitch', 'pressure', 'max-q',
-    'stage', 'throttle', 'fuel', 'twr', 'mission-time', 'warp-rate', 'warp-mode',
+    'mission-time', 'warp-rate', 'warp-mode',
   ].map(id => [id, get(id)]));
-  const throttleMeter = get('throttle-meter');
-  const fuelMeter = get('fuel-meter');
   const lastValues = new Map();
   function put(element, value) {
     if (lastValues.get(element) === value) return;
@@ -89,9 +87,8 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
 
   const update = (snapshot, { orbitStart, mapView, warp, achieved, muted = false }) => {
     currentVelocityMode = snapshot.velocityMode;
-    const { altitude, surfaceSpeed, orbitalSpeed, fuelRatio, peakTwr, pitch, dynamicPressure } = snapshot.telemetry;
+    const { altitude, surfaceSpeed, orbitalSpeed, pitch, dynamicPressure } = snapshot.telemetry;
     const kilometers = altitude >= 1000;
-    const percent = value => `${Math.round(value * 100)}%`;
     put(outputs.altitude, kilometers ? (altitude / 1000).toFixed(1) : integer.format(altitude));
     put(outputs['altitude-unit'], kilometers ? 'km' : 'm');
     put(outputs['surface-speed'], integer.format(surfaceSpeed));
@@ -99,12 +96,6 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     put(outputs.pitch, `${(pitch * 180 / Math.PI).toFixed(1)}°`);
     put(outputs.pressure, (dynamicPressure / 1000).toFixed(1));
     put(outputs['max-q'], (snapshot.maxQ / 1000).toFixed(1));
-    put(outputs.stage, `${snapshot.activeStage + 1} / ${snapshot.fuel.length}`);
-    put(outputs.throttle, percent(snapshot.throttle));
-    put(outputs.fuel, percent(fuelRatio));
-    put(outputs.twr, peakTwr.toFixed(2));
-    throttleMeter.value = snapshot.throttle;
-    fuelMeter.value = fuelRatio;
     put(status, snapshot.mission.result ?? (snapshot.lunarTouchdown ? 'Landed' : snapshot.landed ? 'On pad' : 'In flight'));
     status.classList.toggle('impact', snapshot.crashed);
     sas.firstChild.nodeValue = snapshot.sas ? 'SAS on ' : 'SAS off ';

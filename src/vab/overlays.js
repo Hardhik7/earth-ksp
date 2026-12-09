@@ -24,12 +24,13 @@ export function nodeMarkers(scene, nodes) {
     return { ...node, mesh };
   });
   const position = new Vector3(), right = new Vector3();
-  function project(camera, width, height, slot, lift, upperFace) {
+  function project(camera, width, height, slot, liftAt, upperFace) {
     right.setFromMatrixColumn(camera.matrixWorld, 0);
     return markers.map((node, i) => {
       const { mesh } = node;
-      const raised = slot != null && (node.index > slot || (node.index === slot && upperFace));
-      mesh.position.set(0, node.y + (raised ? lift : 0), 0);
+      const face = node.index === nodes.length - 1 || (node.index === slot && !upperFace)
+        ? node.index - 1 : node.index;
+      mesh.position.set(0, node.y + (face >= 0 ? liftAt(face) : 0), 0);
       const depth = -position.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
       const pixel = 2 * depth * Math.tan(camera.fov * Math.PI / 360) / height;
       // A massless capsule release has two coincident faces. Fan their handles

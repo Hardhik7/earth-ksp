@@ -221,3 +221,38 @@ test('viewport raycasts for hover, opens the chosen joint and clears ghosts and 
   assert.ok(scene.children.every(g => g === model.group || !g.visible));
   model.dispose();
 });
+
+test('timed stack previews close smoothly and carry the visible lift into an instant drop', () => {
+  const editor = createVabEditor(presets[0]);
+  const vehicle = compileCraft(editor.craft);
+  const held = startPlacement(editor, vehicle, 'methalox-small');
+  const joint = stackNodes(vehicle)[1];
+  const model = craftModel(vehicle);
+  const tank = model.group.getObjectByName('hopper');
+  const originalY = tank.position.y;
+
+  model.openSlot(joint.index, held.height, 0);
+  model.advance(120);
+  near(tank.position.y, originalY + held.height * 0.875);
+  model.openSlot(null, 0, 120);
+  model.advance(240);
+  near(tank.position.y, originalY + held.height * 0.875 * 0.125);
+  model.advance(360);
+  near(tank.position.y, originalY);
+
+  model.openSlot(joint.index, held.height, 360);
+  model.advance(440);
+  const displayedY = tank.position.y;
+  held.commit(joint, options);
+  const compiled = compileCraft(editor.craft);
+  near(compiled.flatMap(stage => stage.nodes).find(part => part.key === 'hopper').y, originalY + held.height);
+  const dropped = craftModel(compiled);
+  dropped.restorePositions(model.positions());
+  dropped.openSlot(null, 0, 440);
+  dropped.advance(440);
+  near(dropped.group.getObjectByName('hopper').position.y, displayedY);
+  dropped.advance(680);
+  near(dropped.group.getObjectByName('hopper').position.y, originalY + held.height);
+  model.dispose();
+  dropped.dispose();
+});

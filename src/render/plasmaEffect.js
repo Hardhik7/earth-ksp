@@ -12,8 +12,8 @@ import {
 import { createPlasmaSparks } from './plasmaSparks.js';
 import { PLASMA_FRAGMENT_SHADER, PLASMA_VERTEX_SHADER } from './shaders/plasma.glsl.js';
 
-const LIGHT_COOL = new Color(0xff5214);
-const LIGHT_HOT = new Color(0xffb468);
+const LIGHT_COOL = new Color(0xff3814);
+const LIGHT_HOT = new Color(0xff702b);
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const smoothstep = (e0, e1, x) => {
   const t = clamp01((x - e0) / (e1 - e0));
@@ -142,7 +142,7 @@ export function createPlasmaEffect() {
     const rawIntensity = state.crashed || state.landed ? 0 : computeHeatingIntensity(speed, q);
     const speedGate = smoothstep(1050, 1850, speed);
     const intensity = rawIntensity * speedGate;
-    const orbital = smoothstep(3500, 5600, speed);
+    const orbital = smoothstep(4200, 5600, speed);
     const ablationBoost = computeAblationBoost(state, dt);
 
     const { x, y, z, w } = state.attitude;
@@ -213,7 +213,7 @@ export function createPlasmaEffect() {
     );
     plasmaLight.color.copy(LIGHT_COOL).lerp(LIGHT_HOT, clamp01(intensity * 0.75 + orbital * 0.25));
     plasmaLight.distance = Math.max(28, height * 1.8 + radius * 8);
-    plasmaLight.intensity = (3.2 + 15.0 * intensity * intensity) * (0.9 + 0.25 * orbital) * flicker;
+    plasmaLight.intensity = (2.6 + 12.0 * intensity * intensity) * (0.9 + 0.25 * orbital) * flicker;
 
     const craftSpan = Math.max(height, radius * 3);
     const wakeLength = Math.min(260, Math.max(12, craftSpan * (1.2 + (4.5 + 3.0 * orbital) * Math.pow(intensity, 0.75))));

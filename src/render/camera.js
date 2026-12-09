@@ -1,8 +1,9 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
-import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
+import { ATMOSPHERE_TOP, EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 import { NORTH_AXIS } from '../physics/earthFrame.js';
+import { dot, unit } from '../physics/vectors.js';
 import { smoothstep } from './atmosphereMath.js';
 
 export const CAMERA_MAX_ELEVATION = 85 * Math.PI / 180;
@@ -15,8 +16,8 @@ const FALLBACK_REF = new Vector3(0, 0, 1);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function computeCameraShake(snapshot) {
-  if (!snapshot || snapshot.crashed || snapshot.mission?.result) {
-    return { intensity: 0, liftoff: 0, aero: 0, heating: 0 };
+  if (!snapshot || snapshot.dominantBody === 'moon' || snapshot.crashed || snapshot.mission?.result) {
+    return { intensity: 0, liftoff: 0, heating: 0 };
   }
   const totalThrust = (snapshot.liquidThrust ?? 0) + (snapshot.solidThrust ?? 0);
   const stage = snapshot.vehicle?.[snapshot.activeStage];
@@ -25,18 +26,17 @@ export function computeCameraShake(snapshot) {
   const thrustScale = totalThrust > 0
     ? clamp(Math.pow(thrustRatio, 0.75) * (0.60 + 0.40 * clamp(totalThrust / 3_000_000, 0, 1.15)), 0, 1.15)
     : 0;
-  const altitude = Math.max(0, snapshot.telemetry?.altitude ?? 0);
-  const padEnvelope = snapshot.dominantBody === 'moon' || altitude >= 200 ? 0 : (1 - smoothstep(30, 200, altitude));
-  const liftoff = clamp(thrustScale * padEnvelope, 0, 1);
-
-  const q = Math.max(0, snapshot.telemetry?.dynamicPressure ?? 0);
-  const aero = snapshot.dominantBody === 'moon' || q <= 15_000 ? 0 : smoothstep(15_000, 42_000, q);
-
-  const speed = Math.max(0, snapshot.telemetry?.surfaceSpeed ?? 0);
-  const heating = snapshot.dominantBody === 'moon' || snapshot.landed ? 0 : computeHeatingIntensity(speed, q);
-
-  const intensity = clamp(liftoff * 0.72 + aero * 0.62 + heating * 0.85, 0, 1);
-  return { intensity, liftoff, aero, heating };
+  const { altitude = Infinity, dynamicPressure = 0, surfaceSpeed = 0 } = snapshot.telemetry ?? {};
+  const { position, velocity } = snapshot.relative ?? snapshot;
+  const radialSpeed = position && velocity ? dot(unit(position), velocity) : 0;
+  // Pad clearance can round slightly below zero at rest.
+  const nearPad = altitude >= -1e-6 && (snapshot.landed || radialSpeed >= 0);
+  const liftoff = clamp(thrustScale * (nearPad ? 1 - smoothstep(30, 220, altitude) : 0), 0, 1);
+  const heating = !snapshot.landed && altitude < ATMOSPHERE_TOP && radialSpeed < -40
+    ? smoothstep(0.25, 0.75, computeHeatingIntensity(surfaceSpeed, dynamicPressure)) * smoothstep(40, 80, -radialSpeed)
+    : 0;
+  const intensity = clamp(liftoff * 0.72 + heating * 0.85, 0, 1);
+  return { intensity, liftoff, heating };
 }
 
 function sampleShakeOffset(phase, highMix) {
@@ -223,17 +223,13 @@ export function createCamera(canvas, isBlocked = () => false) {
     const warp = flightState?.warp ?? 1;
     const paused = Boolean(flightState?.paused);
     const dt = Number.isFinite(delta) ? Math.max(0, delta) : 0;
-    const shakeOff = !snap || paused || warp >= 10 || warp > RAILS_WARP_THRESHOLD || snap.crashed || Boolean(snap.mission?.result);
-    if (shakeOff || dt <= 0) {
+    if (paused || warp > RAILS_WARP_THRESHOLD || dt <= 0) {
       shakeLevel = 0;
       shakeHighFreq = 0;
     } else {
-      const { intensity, aero, heating } = computeCameraShake(snap);
-      const blend = 1 - Math.exp(-8 * dt);
-      shakeLevel += (intensity - shakeLevel) * blend;
-      const targetHigh = intensity > 0 ? clamp((aero * 0.7 + heating) / Math.max(0.25, intensity), 0, 1) : 0;
-      shakeHighFreq += (targetHigh - shakeHighFreq) * blend;
-      if (shakeLevel < 1e-4 && intensity === 0) shakeLevel = 0;
+      const { intensity, heating } = computeCameraShake(snap);
+      shakeLevel = intensity;
+      shakeHighFreq = heating;
       shakePhase += dt;
     }
 

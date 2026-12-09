@@ -1,4 +1,5 @@
 import { engineOutput } from './propulsion.js';
+import { actionOf } from './stagePlan.js';
 
 export const attachedParts = state => state.vehicle.slice(state.activeStage).flatMap(stage => stage.nodes);
 
@@ -8,6 +9,7 @@ export function initFeeds(state) {
   const bottom = state.vehicle[state.activeStage].nodes.find(p => !p.branch && p.height > 0);
   state.deployedShields = bottom?.type === 'shield' ? { [bottom.key]: true } : {};
   state.actionIndex = -1;
+  state.emptyStages = state.vehicle[0]?.emptyStages ?? [];
   for (const p of attachedParts(state)) if (p.capacity) state.propellant[p.key] = p.capacity;
 }
 
@@ -50,6 +52,27 @@ function feedFor(engine, tanks, all) {
   return side.length ? side : own.filter(compatible);
 }
 
+// Include depleted sibling tanks in the denominator. Shared crossfeed tanks
+// count once even when several motors are drawing from the same manifold.
+export function feedGauge(state, engines) {
+  const all = attachedParts(state);
+  const tanks = all.filter(p => p.type === 'tank');
+  const wet = tanks.filter(p => state.propellant[p.key] > 0);
+  const sources = new Set();
+  for (const engine of engines) {
+    const selected = feedFor(engine, wet, all);
+    const radial = Boolean(selected[0]?.branch);
+    const pool = selected.length ? tanks.filter(p => Boolean(p.branch) === radial) : tanks;
+    for (const tank of feedFor(engine, pool, all)) sources.add(tank);
+  }
+  let remaining = 0, capacity = 0;
+  for (const tank of sources) {
+    remaining += state.propellant[tank.key] ?? 0;
+    capacity += tank.capacity;
+  }
+  return { remaining, capacity };
+}
+
 export function poweredSegment(state, throttle, limit = Infinity, preview = false, infiniteFuel = false) {
   const all = attachedParts(state);
   const tanks = all.filter(p => p.type === 'tank' && state.propellant[p.key] > 0);
@@ -57,7 +80,7 @@ export function poweredSegment(state, throttle, limit = Infinity, preview = fals
   let liquidThrust = 0, solidThrust = 0, flow = 0;
   for (const p of all) {
     if (p.type !== 'engine' && p.type !== 'srb') continue;
-    if (!state.ignited[p.key] && !(preview && p.stageIndex === 0 && state.actionIndex < 0)) continue;
+    if (!state.ignited[p.key] && !(preview && actionOf(state, p) === 0 && state.actionIndex < 0)) continue;
     const feed = feedFor(p, tanks, all);
     const available = feed.reduce((sum, tank) => sum + state.propellant[tank.key], 0);
     if (!available) continue;

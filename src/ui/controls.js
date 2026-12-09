@@ -12,9 +12,17 @@ export function createControls(actions) {
   const pressed = new Set();
   let commands = {};
   window.addEventListener('keydown', event => {
-    if (actions.inBuilder()) return;
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.altKey && event.code === 'KeyL') {
+      event.preventDefault();
+      if (!event.repeat) {
+        delete commands.stage;
+        actions.toggleStageLock?.();
+      }
+      return;
+    }
+    if (actions.inBuilder()) return;
     if (event.altKey && event.code === 'F12') {
       event.preventDefault();
       if (!event.repeat) actions.toggleGodMode?.();
@@ -44,7 +52,7 @@ export function createControls(actions) {
     if (event.code === 'F2') actions.toggleHud?.();
     if (event.code === 'KeyZ') commands.throttle = 1;
     if (event.code === 'KeyX') commands.throttle = 0;
-    if (event.code === 'Space') commands.stage = true;
+    if (event.code === 'Space' && !actions.isStageLocked?.()) commands.stage = true;
     if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
     if (event.code === 'Tab') actions.cycleFocus();
     if (event.code === 'KeyG') actions.toggleGodMode?.();

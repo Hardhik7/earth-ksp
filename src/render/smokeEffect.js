@@ -120,7 +120,7 @@ export function createSmokeEffect() {
     p.vel = add(groundVelocity(spawnPos), add(scale(radialOut, vRad), scale(up, vUp)));
   }
 
-  function update(state, sunDirection, cameraLocalPos) {
+  function update(state, sunDirection, cameraLocalPos, origin = state.position, visualOffset = vec()) {
     if (sunDirection) material.uniforms.uSunDirection.value.copy(sunDirection).normalize();
 
     const jumped = prevPosition && length(sub(state.position, prevPosition)) > 500;
@@ -168,7 +168,7 @@ export function createSmokeEffect() {
     }
 
     const exhaust = rotate(vec(0, -1, 0), state.attitude);
-    const nozzleOffset = scale(exhaust, state.comY ?? 0);
+    const nozzleOffset = add(scale(exhaust, state.comY ?? 0), visualOffset);
     const nozzle = add(state.position, nozzleOffset);
     const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time));
     const totalThrust = (state.liquidThrust ?? 0) + (state.solidThrust ?? 0);
@@ -198,7 +198,7 @@ export function createSmokeEffect() {
     material.uniforms.uSunDaylight.value = sunDaylight;
     material.uniforms.uPadNightFactor.value = padNightFactor;
 
-    const glowOffset = add(nozzleOffset, scale(exhaust, 2.0));
+    const glowOffset = add(sub(state.position, origin), add(nozzleOffset, scale(exhaust, 2.0)));
     const minClear = groundClearance < 3 ? 1.85 : 0.9;
     const lift = Math.max(0, minClear - (groundClearance + 2 * dot(exhaust, up)));
     material.uniforms.uNozzleGlowPos.value.set(
@@ -223,9 +223,9 @@ export function createSmokeEffect() {
     const camZ = cameraLocalPos?.z ?? 50;
     for (let i = 0; i < activeCount; i++) {
       const p = pool[i];
-      const dx = (p.pos.x - state.position.x) - camX;
-      const dy = (p.pos.y - state.position.y) - camY;
-      const dz = (p.pos.z - state.position.z) - camZ;
+      const dx = (p.pos.x - origin.x) - camX;
+      const dy = (p.pos.y - origin.y) - camY;
+      const dz = (p.pos.z - origin.z) - camZ;
       p.distSq = dx * dx + dy * dy + dz * dz;
       order[i] = i;
     }
@@ -233,7 +233,7 @@ export function createSmokeEffect() {
 
     for (let slot = 0; slot < activeCount; slot++) {
       const p = pool[indices[slot]];
-      centers.setXYZ(slot, p.pos.x - state.position.x, p.pos.y - state.position.y, p.pos.z - state.position.z);
+      centers.setXYZ(slot, p.pos.x - origin.x, p.pos.y - origin.y, p.pos.z - origin.z);
       params.setXYZW(slot, p.size, p.age / p.maxAge, p.seed, p.rot);
     }
     centers.needsUpdate = true;

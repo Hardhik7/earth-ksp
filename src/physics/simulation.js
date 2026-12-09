@@ -9,6 +9,7 @@ import { recordFlight, updateThermal } from './recovery.js';
 import { orbitalElements } from './orbit.js';
 import { poweredSegment, initFeeds, importTotals, syncTotals } from '../rocket/feeds.js';
 import { fireNext } from '../rocket/staging.js';
+import { editFlightStages } from '../rocket/stagePlan.js';
 import { burnSchedule } from '../rocket/burnTime.js';
 import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
 import { dragAcceleration, dynamicPressure } from './atmosphere.js';
@@ -61,6 +62,9 @@ export function simulateFlight(initialState) {
 
   function applyCommands(commands) {
     if (state.mission.result) return;
+    if (commands.stageLocked !== undefined) state.stageLocked = Boolean(commands.stageLocked);
+    if (commands.editStage) editFlightStages(state, commands.editStage);
+    const stage = commands.stage && !state.stageLocked;
     if (commands.toggleLegs && state.vehicle.slice(state.activeStage).some(s => s.legs)) {
       state.legsDeployed = !state.legsDeployed;
       Object.assign(state, massProperties(state));
@@ -69,7 +73,7 @@ export function simulateFlight(initialState) {
     if (commands.armChutes && state.chute.phase === 'packed' && state.vehicle.slice(state.activeStage).some(s => s.chutes)) {
       state.chute.phase = 'armed';
     }
-    if ('nodeEpoch' in commands || commands.editNode || commands.deleteNode || commands.stage) burnWarpStop = null;
+    if ('nodeEpoch' in commands || commands.editNode || commands.deleteNode || stage || commands.editStage) burnWarpStop = null;
     if ('nodeEpoch' in commands) state.maneuver = placeNode(state, commands.nodeEpoch) ?? state.maneuver;
     if (state.maneuver && commands.editNode) state.maneuver = editNode(state.maneuver, commands.editNode);
     if (commands.deleteNode) {
@@ -83,7 +87,7 @@ export function simulateFlight(initialState) {
       state.holdAttitude = null;
     }
     if (commands.velocityMode) state.velocityMode = commands.velocityMode;
-    if (commands.stage) {
+    if (stage) {
       fireNext(state);
       rails = null;
     }

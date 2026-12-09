@@ -145,34 +145,38 @@ test('upgraded starfield provides color temperature diversity, varied sizes, and
   updateStars.dispose();
 });
 
-test('dynamic camera shake responds to liftoff, Max Q, and reentry while disabling in Map, pause, and 10x+ warp', () => {
+test('flight camera shakes for pad rumble and hot descent, then stops as soon as the conditions end', () => {
   const sim = createSimulation(false);
   const padIdle = sim.snapshot();
   assert.equal(computeCameraShake(padIdle).intensity, 0);
 
-  const liftoffNear = { ...padIdle, liquidThrust: 3_420_000, telemetry: { ...padIdle.telemetry, altitude: 60 } };
-  const liftoff200 = { ...padIdle, liquidThrust: 3_420_000, telemetry: { ...padIdle.telemetry, altitude: 200, dynamicPressure: 820 } };
-  const liftoff500 = { ...padIdle, liquidThrust: 3_420_000, telemetry: { ...padIdle.telemetry, altitude: 500, dynamicPressure: 2_800 } };
-  const earlyAscent = { ...padIdle, landed: false, liquidThrust: 3_420_000, telemetry: { ...padIdle.telemetry, altitude: 1_800, dynamicPressure: 14_000, surfaceSpeed: 160 } };
+  const flight = (altitude, climbRate, surfaceSpeed = 0, dynamicPressure = 0, liquidThrust = 3_420_000) => ({
+    ...padIdle,
+    landed: false,
+    liquidThrust,
+    relative: { position: { x: EARTH_RADIUS + altitude, y: 0, z: 0 }, velocity: { x: climbRate, y: 0, z: 0 } },
+    telemetry: { ...padIdle.telemetry, altitude, surfaceSpeed, dynamicPressure },
+  });
+  const liftoffNear = flight(60, 20);
   const nearShake = computeCameraShake(liftoffNear);
+  assert.ok(computeCameraShake(flight(0, 0)).liftoff > nearShake.liftoff);
   assert.ok(nearShake.liftoff > 0.5 && nearShake.intensity <= 1);
-  assert.equal(computeCameraShake(liftoff200).liftoff, 0);
-  assert.equal(computeCameraShake(liftoff200).intensity, 0);
-  assert.equal(computeCameraShake(liftoff500).liftoff, 0);
-  assert.equal(computeCameraShake(liftoff500).intensity, 0);
-  assert.equal(computeCameraShake(earlyAscent).aero, 0);
-  assert.equal(computeCameraShake(earlyAscent).intensity, 0);
-
-  const maxQ = { ...padIdle, landed: false, telemetry: { ...padIdle.telemetry, altitude: 12_000, dynamicPressure: 38_000, surfaceSpeed: 480 } };
-  assert.ok(computeCameraShake(maxQ).aero > 0.8);
-
-  const reentry = { ...padIdle, landed: false, telemetry: { ...padIdle.telemetry, altitude: 58_000, dynamicPressure: 35_000, surfaceSpeed: 6_400 } };
-  assert.ok(computeCameraShake(reentry).heating > 0.75);
+  const shake200 = computeCameraShake(flight(200, 50)).liftoff;
+  assert.ok(shake200 > 0 && shake200 < nearShake.liftoff);
+  assert.equal(computeCameraShake(flight(220, 60)).intensity, 0);
+  assert.equal(computeCameraShake(flight(12_000, 480, 480, 38_000)).intensity, 0);
+  const hotAscent = flight(58_000, 100, 6_400, 35_000);
+  assert.equal(computeCameraShake(hotAscent).intensity, 0);
+  assert.equal(computeCameraShake(flight(58_000, -40, 6_400, 35_000)).intensity, 0);
+  assert.equal(computeCameraShake(flight(12_000, -100, 480, 38_000, 0)).intensity, 0);
+  assert.ok(computeCameraShake(flight(58_000, -100, 6_400, 35_000, 0)).heating > 0.75);
 
   const cam = createCamera(createMockCanvas());
   const flightMap = mapFrame(liftoffNear, false, 'Rocket');
   for (let i = 0; i < 20; i++) cam.update(liftoffNear.position, 20, flightMap, 1 / 60, { snapshot: liftoffNear, warp: 1, paused: false });
   assert.ok(cam.getShakeLevel() > 0.3);
+  cam.update(hotAscent.position, 20, flightMap, 1 / 60, { snapshot: hotAscent });
+  assert.equal(cam.getShakeLevel(), 0);
 
   cam.update(liftoffNear.position, 20, flightMap, 1 / 60, { snapshot: liftoffNear, warp: 10, paused: false });
   assert.equal(cam.getShakeLevel(), 0);
