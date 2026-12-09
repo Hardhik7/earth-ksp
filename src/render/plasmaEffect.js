@@ -1,16 +1,19 @@
 import {
-  AdditiveBlending, Color, DoubleSide, FrontSide, Group, Mesh, PointLight, Quaternion, ShaderMaterial, Vector3,
+  AdditiveBlending, Color, DoubleSide, FrontSide, Group,
+  PointLight, ShaderMaterial, Vector3,
 } from 'three';
 import { computeHeatingIntensity, dynamicPressure } from '../physics/atmosphere.js';
 import { surfaceVelocity } from '../physics/earthFrame.js';
 import { length, rotate, unit, vec } from '../physics/vectors.js';
-import { createBowCapGeometry, createWakeGeometry, stageHeatingShell } from './plasmaGeometry.js';
+import {
+  computeVehicleExtent, createConformalMirror,
+  stageHeatingShell, syncConformalMirror,
+} from './plasmaGeometry.js';
 import { createPlasmaSparks } from './plasmaSparks.js';
 import { PLASMA_FRAGMENT_SHADER, PLASMA_VERTEX_SHADER } from './shaders/plasma.glsl.js';
 
-const UP = new Vector3(0, 1, 0);
 const LIGHT_COOL = new Color(0xff5214);
-const LIGHT_HOT = new Color(0xffa458);
+const LIGHT_HOT = new Color(0xffb468);
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const smoothstep = (e0, e1, x) => {
   const t = clamp01((x - e0) / (e1 - e0));
@@ -19,18 +22,21 @@ const smoothstep = (e0, e1, x) => {
 
 export { computeHeatingIntensity };
 
-function makeMaterial(mode, side) {
+function makeMaterial(mode, side, normalOffset = 0) {
   return new ShaderMaterial({
     uniforms: {
-      uFlowDirWorld: { value: new Vector3(0, 1, 0) },
+      uAirflowDir: { value: new Vector3(0, 1, 0) },
       uIntensity: { value: 0 },
       uOrbital: { value: 0 },
       uMode: { value: mode },
       uTime: { value: 0 },
+      uNormalOffset: { value: normalOffset },
+      uWakeLength: { value: 16 },
     },
     vertexShader: PLASMA_VERTEX_SHADER,
     fragmentShader: PLASMA_FRAGMENT_SHADER,
     transparent: true,
+    premultipliedAlpha: false,
     depthTest: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -49,48 +55,59 @@ function readAblatorAmount(state) {
 
 export function createPlasmaEffect() {
   const group = new Group();
-  const leadingMat = makeMaterial(0, FrontSide);
-  const bowCapMat = makeMaterial(1, DoubleSide);
-  const innerWakeMat = makeMaterial(2, DoubleSide);
-  const outerWakeMat = makeMaterial(3, DoubleSide);
-  const allMaterials = [leadingMat, bowCapMat, innerWakeMat, outerWakeMat];
+  const conformalMat = makeMaterial(0, FrontSide, 0.055);
+  const sheathMat = makeMaterial(1, DoubleSide, 0.20);
+  const innerWakeMat = makeMaterial(2, DoubleSide, 0.24);
+  const outerWakeMat = makeMaterial(3, DoubleSide, 0.48);
+  const allMaterials = [conformalMat, sheathMat, innerWakeMat, outerWakeMat];
 
-  const bowCapGeometry = createBowCapGeometry();
-  const wakeGeometry = createWakeGeometry();
-
-  const outerWakeMesh = new Mesh(wakeGeometry, outerWakeMat);
-  outerWakeMesh.renderOrder = 3.52;
-  outerWakeMesh.frustumCulled = false;
-
-  const innerWakeMesh = new Mesh(wakeGeometry, innerWakeMat);
-  innerWakeMesh.renderOrder = 3.54;
-  innerWakeMesh.frustumCulled = false;
-
-  const bowCapMesh = new Mesh(bowCapGeometry, bowCapMat);
-  bowCapMesh.renderOrder = 3.56;
-  bowCapMesh.frustumCulled = false;
-
-  const plasmaLight = new PointLight(0xff7728, 0, 35, 1.6);
+  const plasmaLight = new PointLight(0xff7728, 0, 42, 1.5);
   plasmaLight.visible = false;
 
   const sparks = createPlasmaSparks();
-  group.add(outerWakeMesh, innerWakeMesh, bowCapMesh, plasmaLight, sparks.mesh);
+  group.add(plasmaLight, sparks.mesh);
 
   const flowVec = new Vector3();
-  const orient = new Quaternion();
-  let leadingViews = [];
+  let conformalContainer = null;
+  let mirrorPairs = null;
+  let fallbackViews = [];
   let currentVehicle = null;
+  let currentRocketGroup = null;
   let prevTime = null;
   let prevAblator = null;
 
-  function rebuild(vehicle) {
-    for (const view of leadingViews) {
-      view.traverse(item => item.geometry?.dispose());
+  function clearConformal() {
+    if (conformalContainer) {
+      conformalContainer.removeFromParent();
+      conformalContainer = null;
+    }
+    mirrorPairs = null;
+    for (const view of fallbackViews) {
+      const seen = new Set();
+      view.traverse(item => {
+        if (item.geometry && !seen.has(item.geometry)) {
+          seen.add(item.geometry);
+          item.geometry.dispose();
+        }
+      });
       view.removeFromParent();
     }
+    fallbackViews = [];
+  }
+
+  function rebuildConformal(vehicle, rocketGroup) {
+    clearConformal();
     currentVehicle = vehicle;
-    leadingViews = vehicle.map((stage, i) => stageHeatingShell(stage, vehicle[i + 1], leadingMat));
-    group.add(...leadingViews);
+    currentRocketGroup = rocketGroup;
+    if (rocketGroup) {
+      const mirror = createConformalMirror(rocketGroup, allMaterials);
+      conformalContainer = mirror.group;
+      mirrorPairs = mirror.pairs;
+      group.add(conformalContainer);
+    } else {
+      fallbackViews = vehicle.map((stage, i) => stageHeatingShell(stage, vehicle[i + 1], allMaterials));
+      group.add(...fallbackViews);
+    }
     sparks.reset();
     prevAblator = null;
   }
@@ -110,8 +127,10 @@ export function createPlasmaEffect() {
     return Math.min(2.4, boost);
   }
 
-  function update(state) {
-    if (currentVehicle !== state.vehicle) rebuild(state.vehicle);
+  function update(state, rocketGroup = null) {
+    if (currentVehicle !== state.vehicle || currentRocketGroup !== rocketGroup) {
+      rebuildConformal(state.vehicle, rocketGroup);
+    }
     const time = state.time ?? 0;
     const dt = prevTime === null || time < prevTime ? 0 : time - prevTime;
     prevTime = time;
@@ -122,119 +141,98 @@ export function createPlasmaEffect() {
     const rawIntensity = state.crashed || state.landed ? 0 : computeHeatingIntensity(speed, q);
     const speedGate = smoothstep(1050, 1850, speed);
     const intensity = rawIntensity * speedGate;
-    const orbital = smoothstep(3600, 6800, speed);
+    const orbital = smoothstep(3500, 5600, speed);
     const ablationBoost = computeAblationBoost(state, dt);
 
     const { x, y, z, w } = state.attitude;
+    const attitude = { x, y, z, w };
     group.position.set(0, 0, 0);
     group.quaternion.set(x, y, z, w).normalize();
     sparks.mesh.quaternion.copy(group.quaternion).invert();
 
-    let activeHeight = 0;
-    for (let i = 0; i < state.vehicle.length; i++) {
-      if (i >= state.activeStage) activeHeight += state.vehicle[i].height;
+    const airWorld = speed > 1e-4 ? unit(surfVel) : vec(0, 1, 0);
+    const plasmaVisible = intensity > 0.004;
+
+    if (!plasmaVisible) {
+      if (conformalContainer) conformalContainer.visible = false;
+      fallbackViews.forEach(view => { view.visible = false; });
+      plasmaLight.visible = false;
+      plasmaLight.intensity = 0;
+
+      if (sparks.getActiveCount() > 0) {
+        sparks.update(state, {
+          airWorld, intensity: 0, orbital, ablationBoost: 0, speed,
+        });
+      }
+      group.visible = sparks.getActiveCount() > 0;
+      return;
     }
 
-    const airWorld = speed > 1e-4 ? unit(surfVel) : vec(0, 1, 0);
     const airLocal = rotate(airWorld, { x: -x, y: -y, z: -z, w });
     flowVec.set(airLocal.x, airLocal.y, airLocal.z);
     if (flowVec.lengthSq() > 1e-8) flowVec.normalize();
     else flowVec.set(0, 1, 0);
 
-    const endBlend = smoothstep(-0.35, 0.35, flowVec.y);
-    const activeStage = state.vehicle[state.activeStage];
-    const topStage = state.vehicle.at(-1);
-    const botRadius = activeStage.diameter * 0.5;
-    const topRadius = Math.max(topStage.diameter * 0.5, botRadius * 0.55);
-    const tipRadius = botRadius + (topRadius - botRadius) * endBlend;
-    const tipY = activeHeight * endBlend;
-    const lateralScale = 1 - Math.abs(flowVec.y);
-    const lateralLen = Math.hypot(flowVec.x, flowVec.z) || 1;
-
-    const rimLocal = {
-      x: (flowVec.x / lateralLen) * tipRadius * lateralScale,
-      y: tipY,
-      z: (flowVec.z / lateralLen) * tipRadius * lateralScale,
-    };
-    const rimCenterWorld = rotate(rimLocal, { x, y, z, w });
-
-    sparks.update(state, { airWorld, rimCenterWorld, tipRadius, intensity, orbital, ablationBoost, speed });
-
-    const plasmaVisible = intensity > 0.004;
-    bowCapMesh.visible = plasmaVisible;
-    innerWakeMesh.visible = plasmaVisible;
-    outerWakeMesh.visible = plasmaVisible;
-
-    let stackY = 0;
-    leadingViews.forEach((view, i) => {
-      const active = i >= state.activeStage;
-      view.visible = plasmaVisible && active;
-      view.position.y = stackY;
-      if (active) stackY += state.vehicle[i].height;
-    });
-
-    if (!plasmaVisible) {
-      plasmaLight.visible = false;
-      plasmaLight.intensity = 0;
-      group.visible = sparks.getActiveCount() > 0;
-      return;
+    if (conformalContainer) {
+      conformalContainer.visible = true;
+      syncConformalMirror(mirrorPairs);
+    } else {
+      let stackY = 0;
+      fallbackViews.forEach((view, i) => {
+        const active = i >= state.activeStage;
+        view.visible = active;
+        view.position.y = stackY;
+        if (active) stackY += state.vehicle[i].height;
+      });
     }
 
+    const { centerY, radius, height } = computeVehicleExtent(state.vehicle, state.activeStage);
+
+    sparks.update(state, {
+      airWorld,
+      flowLocal: { x: flowVec.x, y: flowVec.y, z: flowVec.z },
+      attitude,
+      radius,
+      height,
+      intensity,
+      orbital,
+      ablationBoost,
+      speed,
+    });
+
     group.visible = true;
-    orient.setFromUnitVectors(UP, flowVec);
-
-    const bowShift = -tipRadius * 0.22;
-    const bx = rimLocal.x + flowVec.x * bowShift;
-    const by = rimLocal.y + flowVec.y * bowShift;
-    const bz = rimLocal.z + flowVec.z * bowShift;
-
-    const capR = tipRadius * (1.36 + 0.14 * intensity);
-    const capY = tipRadius * (1.28 + 0.12 * intensity);
-    bowCapMesh.quaternion.copy(orient);
-    bowCapMesh.position.set(bx, by, bz);
-    bowCapMesh.scale.set(capR, capY, capR);
-
-    const craftLen = Math.max(activeHeight, tipRadius * 2.5);
-    const wakeMult = 3.0 + (14.0 + 8.0 * orbital) * Math.pow(intensity, 0.75);
-    const wakeLength = Math.min(480, Math.max(12, craftLen * wakeMult));
-
-    innerWakeMesh.quaternion.copy(orient);
-    innerWakeMesh.position.set(bx, by, bz);
-    innerWakeMesh.scale.set(tipRadius * 1.24, wakeLength * 0.78, tipRadius * 1.24);
-
-    outerWakeMesh.quaternion.copy(orient);
-    outerWakeMesh.position.set(bx, by, bz);
-    outerWakeMesh.scale.set(tipRadius * 1.66, wakeLength, tipRadius * 1.66);
-
-    const lightStandOff = tipRadius * 0.95 + 1.1;
     plasmaLight.visible = true;
     plasmaLight.position.set(
-      rimLocal.x + flowVec.x * lightStandOff,
-      rimLocal.y + flowVec.y * lightStandOff,
-      rimLocal.z + flowVec.z * lightStandOff,
+      flowVec.x * (radius + 1.5),
+      centerY + flowVec.y * (height * 0.42 + 1.2),
+      flowVec.z * (radius + 1.5),
     );
-    const flicker = 0.85 + 0.15 * (
+    const flicker = 0.86 + 0.14 * (
       0.55 * Math.sin(time * 47.0) + 0.30 * Math.sin(time * 83.0 + 1.7) + 0.15 * Math.sin(time * 131.0 + 0.4)
     );
     plasmaLight.color.copy(LIGHT_COOL).lerp(LIGHT_HOT, clamp01(intensity * 0.75 + orbital * 0.25));
-    plasmaLight.distance = Math.max(24, tipRadius * 14);
-    plasmaLight.intensity = (2.5 + 14.5 * intensity * intensity) * (0.9 + 0.25 * orbital) * flicker;
+    plasmaLight.distance = Math.max(28, height * 1.8 + radius * 8);
+    plasmaLight.intensity = (3.2 + 15.0 * intensity * intensity) * (0.9 + 0.25 * orbital) * flicker;
+
+    const craftSpan = Math.max(height, radius * 3);
+    const wakeLength = Math.min(260, Math.max(12, craftSpan * (1.2 + (4.5 + 3.0 * orbital) * Math.pow(intensity, 0.75))));
+
+    conformalMat.uniforms.uNormalOffset.value = Math.min(0.07, Math.max(0.04, radius * 0.032));
+    sheathMat.uniforms.uNormalOffset.value = Math.min(0.28, Math.max(0.14, radius * (0.09 + 0.04 * intensity)));
+    innerWakeMat.uniforms.uNormalOffset.value = Math.max(0.16, radius * 0.14);
+    outerWakeMat.uniforms.uNormalOffset.value = Math.max(0.32, radius * 0.30);
 
     for (const mat of allMaterials) {
-      mat.uniforms.uFlowDirWorld.value.set(airWorld.x, airWorld.y, airWorld.z);
+      mat.uniforms.uAirflowDir.value.set(airWorld.x, airWorld.y, airWorld.z);
       mat.uniforms.uIntensity.value = intensity;
       mat.uniforms.uOrbital.value = orbital;
       mat.uniforms.uTime.value = time;
+      mat.uniforms.uWakeLength.value = wakeLength;
     }
   }
 
   function dispose() {
-    for (const view of leadingViews) {
-      view.traverse(item => item.geometry?.dispose());
-      view.removeFromParent();
-    }
-    bowCapGeometry.dispose();
-    wakeGeometry.dispose();
+    clearConformal();
     allMaterials.forEach(mat => mat.dispose());
     sparks.dispose();
     plasmaLight.removeFromParent();

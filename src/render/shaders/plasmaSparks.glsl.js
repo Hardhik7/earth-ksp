@@ -69,29 +69,29 @@ void main() {
   if (radial >= 1.25) discard;
 
   float core = exp(-radial * radial * 5.2);
-  float halo = exp(-radial * radial * 1.6) * 0.42;
+  float halo = exp(-radial * radial * 1.6) * 0.44;
 
-  float head = smoothstep(0.0, 0.032, t) * exp(-t * 13.0);
-  float tail = smoothstep(0.0, 0.045, t) * pow(max(0.0001, 1.0 - t), 1.60);
+  float head = smoothstep(0.0, 0.032, t) * exp(-t * 12.0);
+  float tail = smoothstep(0.0, 0.045, t) * pow(max(0.0001, 1.0 - t), 1.55);
   float sputter = 0.78 + 0.22 * sin(t * 26.0 - uTime * 38.0 + vSeed * 41.0);
   float lifeFade = smoothstep(0.0, 0.06, vAgeNorm) * (1.0 - smoothstep(0.52, 1.0, vAgeNorm));
 
-  float alpha = (head * 1.25 + tail * 0.78 * sputter) * (core + halo) * lifeFade;
+  float alpha = (head * 1.35 + tail * 0.84 * sputter) * (core + halo) * lifeFade;
   if (alpha < 0.004) discard;
 
-  vec3 warmHead = vec3(2.90, 2.60, 1.85);
-  vec3 warmMid = vec3(2.25, 0.96, 0.16);
-  vec3 warmTail = vec3(1.35, 0.22, 0.025);
-  vec3 warmColor = mix(warmHead, warmMid, smoothstep(0.03, 0.30, t));
+  vec3 warmHead = vec3(3.60, 3.00, 1.40);
+  vec3 warmMid = vec3(3.05, 0.56, 0.01);
+  vec3 warmTail = vec3(2.35, 0.13, 0.002);
+  vec3 warmColor = mix(warmHead, warmMid, smoothstep(0.03, 0.28, t));
   warmColor = mix(warmColor, warmTail, smoothstep(0.28, 0.92, t));
 
-  vec3 cyanHead = vec3(2.15, 2.70, 2.95);
-  vec3 cyanMid = vec3(0.58, 1.48, 2.45);
+  vec3 cyanHead = vec3(1.65, 2.85, 3.80);
+  vec3 cyanMid = vec3(0.10, 1.05, 3.55);
   vec3 cyanColor = mix(cyanHead, cyanMid, smoothstep(0.04, 0.36, t));
-  cyanColor = mix(cyanColor, warmMid, smoothstep(0.38, 0.90, t));
+  cyanColor = mix(cyanColor, warmMid, smoothstep(0.40, 0.92, t));
 
   vec3 color = mix(warmColor, cyanColor, vColorMix);
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.95));
+  gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.96));
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

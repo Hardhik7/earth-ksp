@@ -1,71 +1,54 @@
-import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, Mesh } from 'three';
+import { BufferAttribute, CylinderGeometry, Group, Mesh } from 'three';
 
-function buildRevolvedGeometry(rings, radialSegments) {
-  const positions = [];
-  const normals = [];
-  const uvs = [];
-  const indices = [];
-  const cols = radialSegments + 1;
+const PART_ORDER = ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler'];
 
-  for (let j = 0; j < rings.length; j++) {
-    const prev = rings[Math.max(0, j - 1)];
-    const next = rings[Math.min(rings.length - 1, j + 1)];
-    const dr = next.r - prev.r;
-    const dy = next.y - prev.y;
-    const nLen = Math.hypot(dy, dr) || 1;
-    const nr = rings[j].r <= 1e-5 ? 0 : -dy / nLen;
-    const ny = rings[j].r <= 1e-5 ? 1 : dr / nLen;
+export function buildWeldedNormalAttribute(geometry) {
+  if (!geometry) return null;
+  const existing = geometry.getAttribute('aSmoothNormal');
+  if (existing) return existing;
 
-    for (let i = 0; i <= radialSegments; i++) {
-      const u = i / radialSegments;
-      const a = u * Math.PI * 2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      positions.push(ca * rings[j].r, rings[j].y, sa * rings[j].r);
-      normals.push(ca * nr, ny, sa * nr);
-      uvs.push(u, rings[j].t);
+  const posAttr = geometry.getAttribute('position');
+  if (!posAttr) return null;
+  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+  const normAttr = geometry.getAttribute('normal');
+  const count = posAttr.count;
+
+  const sums = new Map();
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 1e4)},${Math.round(posAttr.getY(i) * 1e4)},${Math.round(posAttr.getZ(i) * 1e4)}`;
+    let acc = sums.get(key);
+    if (!acc) {
+      acc = [0, 0, 0];
+      sums.set(key, acc);
+    }
+    acc[0] += normAttr.getX(i);
+    acc[1] += normAttr.getY(i);
+    acc[2] += normAttr.getZ(i);
+  }
+
+  const smooth = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 1e4)},${Math.round(posAttr.getY(i) * 1e4)},${Math.round(posAttr.getZ(i) * 1e4)}`;
+    const acc = sums.get(key);
+    const sx = acc[0];
+    const sy = acc[1];
+    const sz = acc[2];
+    const len = Math.hypot(sx, sy, sz);
+    const base = i * 3;
+    if (len > 1e-8) {
+      smooth[base] = sx / len;
+      smooth[base + 1] = sy / len;
+      smooth[base + 2] = sz / len;
+    } else {
+      smooth[base] = normAttr.getX(i);
+      smooth[base + 1] = normAttr.getY(i);
+      smooth[base + 2] = normAttr.getZ(i);
     }
   }
 
-  for (let j = 0; j < rings.length - 1; j++) {
-    for (let i = 0; i < radialSegments; i++) {
-      const a = j * cols + i;
-      const b = a + 1;
-      const c = a + cols;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-  geometry.setIndex(indices);
-  return geometry;
-}
-
-export function createBowCapGeometry(radialSegments = 48, axialSegments = 28) {
-  const domeEnd = 0.56;
-  const rings = Array.from({ length: axialSegments + 1 }, (_, j) => {
-    const t = j / axialSegments;
-    if (t <= domeEnd) {
-      const u = t / domeEnd;
-      const theta = u * Math.PI * 0.5;
-      return { y: 0.58 * Math.cos(theta), r: Math.sin(theta), t };
-    }
-    const w = (t - domeEnd) / (1 - domeEnd);
-    return { y: -1.18 * w, r: 1.0 + 0.36 * Math.pow(w, 1.35), t };
-  });
-  return buildRevolvedGeometry(rings, radialSegments);
-}
-
-export function createWakeGeometry(radialSegments = 44, axialSegments = 38) {
-  const rings = Array.from({ length: axialSegments + 1 }, (_, j) => {
-    const t = j / axialSegments;
-    return { y: -t, r: 0.96 + 1.55 * Math.pow(t, 0.72), t };
-  });
-  return buildRevolvedGeometry(rings, radialSegments);
+  const attr = new BufferAttribute(smooth, 3);
+  geometry.setAttribute('aSmoothNormal', attr);
+  return attr;
 }
 
 function layoutParts(stage) {
@@ -78,33 +61,37 @@ function layoutParts(stage) {
   ].map(part => ({ ...part, diameter: stage.diameter }));
 }
 
-function addShell(group, top, bottom, height, y, material, x = 0) {
-  const mesh = new Mesh(new CylinderGeometry(top, bottom, height, 28, 1, true), material);
-  mesh.position.set(x, y, 0);
-  mesh.renderOrder = 3.5;
-  group.add(mesh);
-}
-
-export function stageHeatingShell(stage, stageAbove, material) {
-  const group = new Group();
+function stageShellSpecs(stage, stageAbove, yOffset = 0) {
+  const specs = [];
   const parts = layoutParts(stage);
-  let y = 0;
-  for (const type of ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler']) {
+  let y = yOffset;
+  for (const type of PART_ORDER) {
     for (const part of parts.filter(item => item.type === type)) {
-      const pad = 0.05;
       const r = (type === 'decoupler'
         ? Math.min(stage.diameter, stageAbove?.diameter ?? stage.diameter)
         : type === 'nose'
           ? Math.min(stage.diameter, parts.find(item => item.type === 'pod')?.diameter ?? stage.diameter) * 0.45
           : part.diameter) / 2;
-      if (type === 'nose') addShell(group, 0.08, r * 1.03 + pad, part.height * 1.02, y + part.height * 0.5, material);
-      else if (type === 'pod') {
-        addShell(group, r * 0.51 + pad, r * 1.03 + pad, part.height * 0.80, y + part.height * 0.44, material);
-        addShell(group, r * 0.38 + pad, r * 0.51 + pad, part.height * 0.20, y + part.height * 0.91, material);
-      } else if (['tank', 'decoupler', 'shield', 'chutes'].includes(type)) {
-        addShell(group, r * 1.025 + pad, r * 1.025 + pad, part.height, y + part.height * 0.5, material);
+      if (type === 'nose') {
+        specs.push({ x: 0, rTop: 0.05, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
+      } else if (type === 'pod') {
+        specs.push({ x: 0, rTop: r * 0.49, rBottom: r, height: part.height * 0.78, yCenter: y + part.height * 0.44 });
+        specs.push({ x: 0, rTop: r * 0.36, rBottom: r * 0.49, height: part.height * 0.18, yCenter: y + part.height * 0.91 });
+      } else if (type === 'shield') {
+        specs.push({ x: 0, rTop: r, rBottom: r * 0.89, height: part.height, yCenter: y + part.height * 0.5 });
+      } else if (type === 'chutes') {
+        specs.push({ x: 0, rTop: r * 0.81, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
+      } else if (type === 'tank' || type === 'decoupler') {
+        specs.push({ x: 0, rTop: r, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
       } else if (type === 'engine') {
-        addShell(group, r * 0.78 + pad, r * 0.88 + pad, part.height * 0.68, y + part.height * 0.35, material);
+        specs.push({ x: 0, rTop: r * 0.92, rBottom: r * 0.92, height: part.height * 0.34, yCenter: y + part.height * 0.83 });
+        specs.push({
+          x: 0,
+          rTop: r * 0.38,
+          rBottom: r * (part.id === 'vacuum' ? 0.9 : 0.71),
+          height: part.height * 0.68,
+          yCenter: y + part.height * 0.35,
+        });
       }
       y += part.height;
     }
@@ -114,9 +101,106 @@ export function stageHeatingShell(stage, stageAbove, material) {
     const r = diameter / 2;
     const offset = stage.diameter / 2 + diameter * 0.43;
     for (const x of [-offset, offset]) {
-      addShell(group, 0.06, r * 1.04 + 0.03, h * 0.16, h * 0.92, material, x);
-      addShell(group, r * 1.03 + 0.03, r * 1.03 + 0.03, h * 0.76, h * 0.48, material, x);
+      specs.push({ x, rTop: 0.04, rBottom: r, height: h * 0.14, yCenter: yOffset + h * 0.93 });
+      specs.push({ x, rTop: r, rBottom: r, height: h * 0.77, yCenter: yOffset + h * 0.48 });
+    }
+  }
+  return specs;
+}
+
+export function stageHeatingShell(stage, stageAbove, materials) {
+  const matList = Array.isArray(materials) ? materials : [materials];
+  const group = new Group();
+  for (const spec of stageShellSpecs(stage, stageAbove, 0)) {
+    const geom = new CylinderGeometry(spec.rTop, spec.rBottom, spec.height, 28, 1, false);
+    buildWeldedNormalAttribute(geom);
+    for (let k = 0; k < matList.length; k++) {
+      const mesh = new Mesh(geom, matList[k]);
+      mesh.position.set(spec.x, spec.yCenter, 0);
+      mesh.renderOrder = 3.5 + k * 0.02;
+      mesh.frustumCulled = false;
+      group.add(mesh);
     }
   }
   return group;
+}
+
+function mirrorBranch(srcNode, dstParent, materials, pairs) {
+  const dst = new Group();
+  if (srcNode.isMesh && srcNode.geometry) {
+    buildWeldedNormalAttribute(srcNode.geometry);
+    for (let k = 0; k < materials.length; k++) {
+      const layer = new Mesh(srcNode.geometry, materials[k]);
+      layer.renderOrder = 3.5 + k * 0.02;
+      layer.frustumCulled = false;
+      dst.add(layer);
+    }
+  }
+  dst.visible = srcNode.visible;
+  dst.position.copy(srcNode.position);
+  dst.quaternion.copy(srcNode.quaternion);
+  dst.scale.copy(srcNode.scale);
+  dstParent.add(dst);
+  pairs.push({ src: srcNode, dst });
+
+  const children = srcNode.children;
+  for (let i = 0; i < children.length; i++) {
+    mirrorBranch(children[i], dst, materials, pairs);
+  }
+}
+
+export function createConformalMirror(rocketGroup, materials) {
+  const matList = Array.isArray(materials) ? materials : [materials];
+  const group = new Group();
+  const pairs = [];
+  const children = rocketGroup.children;
+  for (let i = 0; i < children.length; i++) {
+    mirrorBranch(children[i], group, matList, pairs);
+  }
+  return { group, pairs };
+}
+
+export function syncConformalMirror(pairs) {
+  for (let i = 0; i < pairs.length; i++) {
+    const { src, dst } = pairs[i];
+    dst.visible = src.visible;
+    dst.position.copy(src.position);
+    dst.quaternion.copy(src.quaternion);
+    dst.scale.copy(src.scale);
+  }
+}
+
+export function computeVehicleExtent(vehicle, activeStage = 0) {
+  let height = 0;
+  let radius = 0.5;
+  for (let i = activeStage; i < vehicle.length; i++) {
+    const stage = vehicle[i];
+    height += stage.height;
+    const r = stage.diameter * 0.5;
+    radius = Math.max(radius, r);
+    if (stage.booster) {
+      radius = Math.max(radius, r + stage.booster.diameter * 0.93);
+    }
+  }
+  const safeHeight = Math.max(1, height);
+  return { centerY: safeHeight * 0.5, radius, height: safeHeight };
+}
+
+export function buildActiveHullPrimitives(vehicle, activeStage = 0) {
+  const primitives = [];
+  let stackY = 0;
+  for (let i = activeStage; i < vehicle.length; i++) {
+    const stage = vehicle[i];
+    for (const spec of stageShellSpecs(stage, vehicle[i + 1], stackY)) {
+      primitives.push({
+        x: spec.x,
+        yBase: spec.yCenter - spec.height * 0.5,
+        height: spec.height,
+        rBottom: spec.rBottom,
+        rTop: spec.rTop,
+      });
+    }
+    stackY += stage.height;
+  }
+  return primitives;
 }

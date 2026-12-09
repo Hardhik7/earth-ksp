@@ -156,7 +156,7 @@ export function createRocketView(scene) {
     canopy.update(state);
     plume.update(state, vehicle[state.activeStage]);
     smoke.update(state, sunDirection, cameraPosition);
-    plasma.update(state);
+    plasma.update(state, rocket.group);
     for (const fx of [canopy.group, plume.group, plasma.group, smoke.mesh]) placeRelative(fx, state.position, origin);
     detached.forEach(view => { view.visible = false; });
     for (const piece of state.debris) {
@@ -178,5 +178,3 @@ export function createRocketView(scene) {
 
   return update;
 }
-
-
