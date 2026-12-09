@@ -2,12 +2,12 @@ import { catalog } from './catalog.js';
 import { presets } from './presets.js';
 
 export const radialNames = {
-  srb: 'Solid rocket booster', liquid: 'Liquid side booster', fin: 'Control fin', legs: 'Landing legs',
+  radial_decoupler: 'Radial decoupler', srb: 'Solid rocket booster', liquid: 'Liquid side booster', fin: 'Control fin', legs: 'Landing legs',
 };
 export const isRadialHost = part => ['tank', 'pod'].includes(catalog[part?.id]?.type);
 export const mountKind = mount => mount.parts.some(p => catalog[p.id].type === 'engine') ? 'liquid' : mount.parts[0].id;
 const isCut = part => ['decoupler', 'capsule-mount'].includes(part.id);
-const detachable = mount => ['srb', 'liquid'].includes(mountKind(mount));
+const detachable = mount => ['srb', 'liquid', 'radial_decoupler'].includes(mountKind(mount));
 
 // Each launch action ignites the core and its boosters together. Release short-burning
 // liquid side stacks, then solids, before cutting the core and lighting the next engine.
@@ -21,13 +21,13 @@ function assignStages({ core, radial }) {
     const hosts = new Set(core.slice(start, i + 1).map(p => p.key));
     const mounts = radial.filter(m => hosts.has(m.parent) && detachable(m));
     let action = ignition;
-    for (const kind of ['liquid', 'srb']) {
+    for (const kind of ['liquid', 'srb', 'radial_decoupler']) {
       const group = mounts.filter(m => mountKind(m) === kind);
       if (!group.length) continue;
       action++;
       for (const mount of group) {
         mount.stageIndex = action;
-        mount.parts[0].stageIndex = ignition;
+        mount.parts[0].stageIndex = kind === 'radial_decoupler' ? action : ignition;
       }
     }
     if (isCut(part)) {
@@ -56,7 +56,7 @@ function positionMount(mount, others) {
   mount.angle = best;
 }
 
-function makeMount(host, kind, symmetry, crossfeed, belowHost) {
+export function makeMount(host, kind, symmetry, crossfeed, belowHost) {
   const body = catalog[host.id];
   const fuel = body.id.startsWith('methalox') ? 'methalox' : 'kerolox';
   const mount = { parent: host.key, symmetry };
@@ -86,18 +86,27 @@ export function createVabEditor(preset = presets[1]) {
     selectedKey = (core.find(isRadialHost) ?? core[0])?.key;
     assignStages(craft);
   }
+  function insertAt(id, index) {
+    if (!catalog[id] || radialNames[id] || !Number.isInteger(index) || index < 0 || index > craft.core.length) return;
+    do { selectedKey = 'part-' + nextId++; } while (craft.core.some(p => p.key === selectedKey));
+    craft.core.splice(index, 0, { id, key: selectedKey });
+    assignStages(craft);
+  }
   load(preset);
   return {
     load,
     get craft() { return craft; },
     get selected() { return craft.core[selection()]; },
     select(key) { if (craft.core.some(p => p.key === key)) selectedKey = key; },
+    insertAt,
     insert(id, side = 'above') {
-      if (!catalog[id] || ['radial_decoupler', 'booster', 'fin', 'legs'].includes(catalog[id].type)) return;
-      const insertAt = Math.max(0, selection() + Number(side === 'above'));
-      selectedKey = 'part-' + nextId++;
-      const part = { id, key: selectedKey };
-      craft.core.splice(insertAt, 0, part);
+      insertAt(id, Math.max(0, selection() + Number(side === 'above')));
+    },
+    moveTo(index) {
+      const from = selection();
+      if (from < 0 || !Number.isInteger(index) || index < 0 || index >= craft.core.length) return;
+      const [part] = craft.core.splice(from, 1);
+      craft.core.splice(index, 0, part);
       assignStages(craft);
     },
     move(direction) {
@@ -122,11 +131,18 @@ export function createVabEditor(preset = presets[1]) {
       craft.radial.push(mount);
       assignStages(craft);
     },
+    placeMount(mount, index = craft.radial.length) {
+      const host = craft.core.find(p => p.key === mount.parent);
+      if (!isRadialHost(host) || ![2, 4].includes(mount.symmetry)) return;
+      craft.radial[index] = mount;
+      selectedKey = host.key;
+      assignStages(craft);
+    },
     setSymmetry(index, count) {
       const mount = craft.radial[index];
       if (!mount || ![2, 4].includes(count) || count === mount.symmetry) return;
       mount.symmetry = count;
-      positionMount(mount, craft.radial);
+      if (mount.surfaceRadius === undefined) positionMount(mount, craft.radial);
     },
     setCrossfeed(index, enabled) {
       const mount = craft.radial[index];

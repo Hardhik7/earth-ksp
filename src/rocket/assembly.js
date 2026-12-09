@@ -52,6 +52,39 @@ export function section(nodes, base, displayParts = nodes) {
   };
 }
 
+export function radialNodes(host, mount, group) {
+  const nodes = [];
+  for (let i = 0; i < mount.symmetry; i++) {
+    const angle = (mount.angle ?? 0) + i * 2 * Math.PI / mount.symmetry;
+    const outward = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
+    const branch = 'mount-' + group + '-' + i;
+    const items = mount.parts.map((spec, j) => part({ ...(typeof spec === 'string' ? { id: spec } : spec),
+      key: branch + '-' + j }, branch));
+    const standalone = items.every(p => ['fin', 'landing_legs'].includes(p.type));
+    const mountY = host.y + (mount.offsetY ?? 0);
+    let parent = host.key;
+    const radius = mount.surfaceRadius ?? host.diameter / 2;
+    const spacer = mount.surfaceRadius === undefined ? 0.15 : 0.33;
+    function attach(node, distance, y) {
+      nodes.push(Object.assign(node, { x: outward.x * distance, y, z: outward.z * distance,
+        outward, branch, parent, crossfeed: Boolean(mount.crossfeed) }));
+      parent = node.key;
+    }
+    if (items.length === 1 && items[0].type === 'radial_decoupler') {
+      attach({ ...items[0], key: branch, separationImpulse: mount.separationImpulse ?? 4500 }, radius + spacer / 2, mountY);
+      continue;
+    }
+    if (!standalone) attach(part({ id: 'radial_decoupler', separationImpulse: mount.separationImpulse ?? 4500, stageIndex: mount.stageIndex }, branch), radius + spacer / 2, mountY);
+    let y = mountY - sum(items, 'height') / 2;
+    const distance = radius + (standalone ? 0 : spacer + Math.max(...items.map(p => p.diameter)) / 2);
+    for (const node of items) {
+      attach(node, distance, y + node.height / 2);
+      y += node.height;
+    }
+  }
+  return nodes;
+}
+
 // core is ordered nozzle to tip. Radial parents are instance keys, never catalog IDs.
 export function compileCraft({ core, radial = [], display, legacyThrottleStaging = false }) {
   const sections = [[]];
@@ -79,29 +112,7 @@ export function compileCraft({ core, radial = [], display, legacyThrottleStaging
     const host = byKey.get(mount.parent);
     if (!host || host.branch || ![2, 4].includes(mount.symmetry)) throw new Error('Invalid radial mount ' + group);
     if (!mount.parts?.length) throw new Error('Empty radial assembly ' + group);
-    for (let i = 0; i < mount.symmetry; i++) {
-      const angle = (mount.angle ?? 0) + i * 2 * Math.PI / mount.symmetry;
-      const outward = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
-      const branch = 'mount-' + group + '-' + i;
-      const items = mount.parts.map((spec, j) => part({ ...(typeof spec === 'string' ? { id: spec } : spec),
-        key: branch + '-' + j }, branch));
-      const standalone = items.every(p => ['fin', 'landing_legs'].includes(p.type));
-      const mountY = host.y + (mount.offsetY ?? 0);
-      let parent = host.key;
-      const radius = host.diameter / 2;
-      function attach(node, distance, y) {
-        insert(Object.assign(node, { x: outward.x * distance, y, z: outward.z * distance,
-          outward, branch, parent, crossfeed: Boolean(mount.crossfeed) }), host.section);
-        parent = node.key;
-      }
-      if (!standalone) attach(part({ id: 'radial_decoupler', separationImpulse: mount.separationImpulse ?? 4500, stageIndex: mount.stageIndex }, branch), radius + 0.075, mountY);
-      let y = mountY - sum(items, 'height') / 2;
-      const distance = radius + (standalone ? 0 : 0.15 + Math.max(...items.map(p => p.diameter)) / 2);
-      for (const node of items) {
-        attach(node, distance, y + node.height / 2);
-        y += node.height;
-      }
-    }
+    for (const node of radialNodes(host, mount, group)) insert(node, host.section);
   }
   let bottom = 0;
   return Array.from({ length: Math.max(sections.length, display?.length ?? 0) }, (_, i) => {

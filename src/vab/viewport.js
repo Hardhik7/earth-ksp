@@ -1,0 +1,87 @@
+import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { nearestNode, radialSurface, stackNodes } from './snap.js';
+import { nodeMarkers, placementGhost } from './overlays.js';
+
+export function createViewport({ canvas, scene, camera, center, actions }) {
+  const ray = new Raycaster(), ndc = new Vector2(), plane = new Plane();
+  const pos = new Vector3(), direction = new Vector3();
+  const tip = canvas.ownerDocument.createElement('div');
+  tip.className = 'vab-tooltip';
+  tip.hidden = true;
+  canvas.parentElement.append(tip);
+  let model, nodes = [], markers, ghost, pointer, held, options, selected;
+  let hover, target, upperFace = false;
+  function resetSlot() {
+    model?.openSlot(null, 0);
+    target = null;
+    upperFace = false;
+  }
+  function setModel(next, vehicle) {
+    model = next;
+    nodes = stackNodes(vehicle);
+    markers?.dispose();
+    markers = nodeMarkers(scene, nodes);
+    resetSlot();
+  }
+  function configure(next, settings, selection) {
+    if (held !== next) {
+      resetSlot();
+      ghost?.dispose();
+      ghost = next ? placementGhost(scene) : null;
+    }
+    held = next;
+    options = settings;
+    selected = selection;
+  }
+  function refresh(width, height) {
+    camera.updateMatrixWorld();
+    markers.group.visible = Boolean(held && !held.radial);
+    hover = null;
+    tip.hidden = true;
+    if (pointer) {
+      ndc.set(pointer.x / width * 2 - 1, 1 - pointer.y / height * 2);
+      ray.setFromCamera(ndc, camera);
+    }
+    if (markers.group.visible) {
+      const project = () => markers.project(camera, width, height, target?.index, held.height, upperFace);
+      const projected = project();
+      const near = pointer && nearestNode(pointer, projected);
+      // A handle above the previous gap is already raised by one part height.
+      // Keep it on the upper face when moving the gap to that joint.
+      if (near?.index !== target?.index) upperFace = target != null && near?.index > target.index;
+      target = near ? nodes[near.index] : null;
+      model.openSlot(target?.index, held.height);
+      project();
+    } else if (pointer) {
+      const hit = model.intersect(ray);
+      if (held) target = hit && radialSurface(hit.part, hit.point, hit.normal);
+      else hover = hit?.part;
+    } else target = null;
+    model.highlight(hover, held ? null : selected);
+    if (!pointer) { ghost?.hide(); return; }
+    if (held) {
+      plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(direction), center);
+      if (!ray.ray.intersectPlane(plane, pos)) { ghost.hide(); return; }
+      if (held.radial) {
+        const parts = held.radialPreview(target, options);
+        if (target) pos.set(0, 0, 0);
+        else pos.sub(new Vector3(parts[0].x, parts[0].y, parts[0].z));
+        ghost.show(parts, target ? target.parent + '/' + options.symmetry : 'loose', pos, Boolean(target));
+      } else {
+        if (target) pos.set(0, target.y + held.height / 2, 0);
+        ghost.show(held.stackParts, held.id, pos, Boolean(target));
+      }
+    } else if (hover) {
+      tip.textContent = hover.name + ' · ' + hover.dryMass.toLocaleString() + ' kg dry';
+      tip.hidden = false;
+      tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, pointer.x + 12)) + 'px';
+      tip.style.top = Math.max(0, Math.min(height - tip.offsetHeight, pointer.y + 14)) + 'px';
+    }
+  }
+  return { setModel, configure, refresh, point(value) { pointer = value; },
+    click() {
+      if (held && target) actions.drop(target);
+      else if (!held && hover) actions.pick(hover);
+    },
+  };
+}

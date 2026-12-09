@@ -1,3 +1,5 @@
+import { startPlacement, mountIndex } from '../vab/placement.js';
+import { symmetryShortcut } from '../vab/snap.js';
 import { compileCraft } from '../rocket/assembly.js';
 import { presets, stackProblem } from '../rocket/builder.js';
 import { createVabEditor } from '../rocket/vabEditor.js';
@@ -33,6 +35,7 @@ export function createBuilder(root, preview, launch) {
       <section class="vab-assembly" aria-labelledby="vab-stack-heading">
         <header><div><h2 id="vab-stack-heading">Core stack</h2><p>Tip to nozzle</p></div>
           <div class="vab-order" role="group" aria-label="Edit selected part">
+            ${button('pickup', 'Pick up selected part', 'Pick up')}
             ${button('up', 'Move selected part up', '↑', 'title="Move up"')}
             ${button('down', 'Move selected part down', '↓', 'title="Move down"')}
             ${button('remove', 'Remove selected part and its mounts', 'Remove')}
@@ -49,11 +52,11 @@ export function createBuilder(root, preview, launch) {
         <thead><tr><th>Stage</th><th>Δv (m/s)</th><th>Entry TWR</th></tr></thead><tbody></tbody></table></div>
     </section>`;
   const find = selector => root.querySelector(selector);
-  const hangar = preview(find('.vab-scene'));
+  const hangar = preview(find('.vab-scene'), { pick, drop, cancel });
   const editor = createVabEditor();
   const options = { category: 1, side: 'above', symmetry: 2, crossfeed: false };
   let currentPreset = 1, showCom = false;
-  let vehicle, problem;
+  let vehicle, problem, pickedKey, held = null, selectedMount = null;
 
   function rebuild() {
     vehicle = compileCraft(editor.craft);
@@ -76,28 +79,107 @@ export function createBuilder(root, preview, launch) {
   }
 
   function drawEditor() {
-    const panel = palette(editor, options);
+    const panel = palette(editor, options, held);
     find('.vab-tabs').innerHTML = panel.tabs;
     find('.vab-options').innerHTML = panel.options;
     find('#vab-destination').textContent = panel.hint;
     find('.vab-parts').innerHTML = panel.cards;
     const list = find('.vab-stack'), scroll = list.scrollTop;
-    list.innerHTML = stackRows(editor);
+    list.innerHTML = stackRows(editor, selectedMount);
     list.scrollTop = scroll;
     const { core } = editor.craft;
     const i = core.indexOf(editor.selected);
-    find('[data-action="up"]').disabled = i < 0 || i === core.length - 1;
-    find('[data-action="down"]').disabled = i <= 0;
+    find('[data-action="pickup"]').disabled = i < 0 || Boolean(held);
+    find('[data-action="up"]').disabled = selectedMount !== null || i < 0 || i === core.length - 1;
+    find('[data-action="down"]').disabled = selectedMount !== null || i <= 0;
     find('[data-action="remove"]').disabled = i < 0;
+    const picked = pickedKey && vehicle.flatMap(stage => stage.nodes).find(p => p.key === pickedKey);
+    find('.vab-assembly header p').textContent = picked ? picked.name + ' · ' + number(picked.dryMass) + ' kg dry' : 'Tip to nozzle';
+    hangar.configure(held, options, { key: picked?.key ?? editor.selected?.key, index: picked ? null : selectedMount });
   }
 
+  function revealSelection() {
+    const list = find('.vab-stack'), selected = find('.vab-node.selected');
+    if (!selected) return;
+    const offset = selected.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (offset < 0) list.scrollTop += offset;
+    else if (offset + selected.offsetHeight > list.clientHeight) list.scrollTop += offset + selected.offsetHeight - list.clientHeight;
+  }
+
+  function pick(part) {
+    pickedKey = part.key;
+    selectedMount = mountIndex(part);
+    editor.select(selectedMount === null ? part.key : editor.craft.radial[selectedMount].parent);
+    drawEditor();
+    revealSelection();
+  }
+
+  function clearHeld() {
+    const detached = held?.moving;
+    held = null;
+    if (detached) hangar.update(vehicle, engineering(vehicle).comY, true);
+  }
+  function cancel() {
+    if (!held) return;
+    clearHeld();
+    drawEditor();
+  }
+  function begin(id, moving) {
+    clearHeld();
+    const index = moving ? selectedMount : null;
+    if (index !== null) {
+      options.symmetry = editor.craft.radial[index].symmetry;
+      options.crossfeed = Boolean(editor.craft.radial[index].crossfeed);
+    }
+    held = startPlacement(editor, vehicle, id, { moving, index });
+    if (moving) hangar.update(held.base, engineering(held.base).comY, true);
+  }
+  function drop(target) {
+    const index = held.radial ? (held.moving ? selectedMount : editor.craft.radial.length) : null;
+    held.commit(target, options);
+    pickedKey = null;
+    selectedMount = index;
+    held = null;
+    currentPreset = null;
+    rebuild();
+    drawEditor();
+    revealSelection();
+  }
+  function removeSelected() {
+    pickedKey = null;
+    if (selectedMount === null) editor.remove();
+    else editor.removeMount(selectedMount);
+    selectedMount = null;
+  }
+  window.addEventListener('keydown', event => {
+    if (root.hidden || event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
+        event.target?.closest?.('input, textarea, select, [contenteditable=true]')) return;
+    if (event.code === 'Escape' && held) cancel();
+    else if (event.code === 'KeyX' && held?.radial) {
+      options.symmetry = symmetryShortcut(event, options.symmetry);
+      drawEditor();
+    } else if (['Delete', 'Backspace'].includes(event.code) && !held && editor.selected) {
+      removeSelected();
+      currentPreset = null;
+      rebuild();
+      drawEditor();
+      revealSelection();
+    } else return;
+    event.preventDefault();
+  });
+
+  root.addEventListener('contextmenu', event => {
+    if (!held || event.target.closest('canvas')) return;
+    event.preventDefault();
+    cancel();
+  });
   root.addEventListener('click', event => {
     const control = event.target.closest('button[data-action]');
     if (!control || control.disabled) return;
     const { action, id, key, value } = control.dataset;
     const index = Number(control.dataset.index);
     switch (action) {
-      case 'launch': if (!problem) launch(vehicle); return;
+      case 'launch': if (!problem) { cancel(); launch(vehicle); } return;
       case 'com':
         showCom = !showCom;
         control.setAttribute('aria-pressed', String(showCom));
@@ -107,17 +189,35 @@ export function createBuilder(root, preview, launch) {
       case 'side': options.side = value; break;
       case 'symmetry': options.symmetry = Number(value); break;
       case 'feed': options.crossfeed = !options.crossfeed; break;
-      case 'select': editor.select(key); break;
+      case 'hold': begin(id, false); break;
+      case 'pickup': begin(null, true); break;
+      case 'select':
+      case 'select-mount':
+        pickedKey = null;
+        if (held?.moving) clearHeld();
+        selectedMount = action === 'select-mount' ? index : null;
+        editor.select(selectedMount === null ? key : editor.craft.radial[index].parent);
+        break;
       default:
+        pickedKey = null;
+        const pending = held;
+        clearHeld();
         currentPreset = null;
         switch (action) {
-          case 'preset': currentPreset = index; editor.load(presets[index]); break;
-          case 'insert': editor.insert(id, options.side); break;
-          case 'attach': editor.attach(id, options.symmetry, options.crossfeed); break;
+          case 'preset': selectedMount = null; currentPreset = index; editor.load(presets[index]); break;
+          case 'place-selected':
+            if (pending.radial) {
+              selectedMount = editor.craft.radial.length;
+              editor.attach(pending.id, options.symmetry, options.crossfeed);
+            } else {
+              selectedMount = null;
+              editor.insert(pending.id, options.side);
+            }
+            break;
           case 'up': editor.move(1); break;
           case 'down': editor.move(-1); break;
-          case 'remove': editor.remove(); break;
-          case 'unmount': editor.removeMount(index); break;
+          case 'remove': removeSelected(); break;
+          case 'unmount': selectedMount = null; editor.removeMount(index); break;
           case 'mount-symmetry': editor.setSymmetry(index, Number(value)); break;
           case 'mount-feed': editor.setCrossfeed(index, !editor.craft.radial[index].crossfeed); break;
           default: return;
@@ -126,14 +226,7 @@ export function createBuilder(root, preview, launch) {
     }
     drawEditor();
     const selected = find('.vab-node.selected');
-    if (['preset', 'insert', 'attach', 'up', 'down', 'remove'].includes(action)) {
-      const list = find('.vab-stack');
-      if (selected) {
-        const offset = selected.getBoundingClientRect().top - list.getBoundingClientRect().top;
-        if (offset < 0) list.scrollTop += offset;
-        else if (offset + selected.offsetHeight > list.clientHeight) list.scrollTop += offset + selected.offsetHeight - list.clientHeight;
-      }
-    }
+    if (['preset', 'place-selected', 'up', 'down', 'remove'].includes(action)) revealSelection();
     if (event.detail === 0) {
       const replacement = [...root.querySelectorAll('button:enabled')].find(other =>
         Object.entries(control.dataset).every(([k, v]) => other.dataset[k] === v));

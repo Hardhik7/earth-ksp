@@ -157,3 +157,13 @@
   .top-bar .view-switch button { padding-inline: 5px; font-size: 10px; }
   .top-bar .view-switch kbd { display: none; }
 }
+
+.vab-scene canvas.placing { cursor: crosshair; }
+.vab-tooltip { position: absolute; z-index: 2; pointer-events: none; max-width: 100%;
+  padding: 5px 8px; border-radius: 5px; background: #0c171eee; color: #e6fff5;
+  border: 1px solid #548674; font-size: 11px; }
+.vab-parts button[aria-pressed=true], .vab-mount > button[aria-pressed=true] {
+  border-color: #70b99f; color: #d4ffed; background: #23443d;
+}
+.vab-mount > button { padding: 3px 5px; font-size: 11px; }
+.vab-order { flex-wrap: wrap; justify-content: flex-end; }

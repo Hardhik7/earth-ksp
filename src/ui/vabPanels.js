@@ -22,16 +22,18 @@ function description(part) {
   return number(part.dryMass) + ' kg dry';
 }
 
-export function palette(editor, { category, side, symmetry, crossfeed }) {
+export function palette(editor, { category, side, symmetry, crossfeed }, held) {
   const [label, ids] = partGroups[category];
   const hasMount = ids.includes('radial_decoupler');
-  const items = ids.filter(id => id !== 'radial_decoupler');
+  const items = [...ids];
   if (hasMount) items.push('liquid');
   const host = isRadialHost(editor.selected);
   const controls = [];
-  if (items.some(id => !radialNames[id])) controls.push(pair('side', [['above', 'Above'], ['below', 'Below']], side, 'Insert'));
-  if (items.some(id => radialNames[id])) controls.push(pair('symmetry', counts, symmetry, 'Symmetry'));
-  if (hasMount) controls.push(feed('feed', crossfeed));
+  if (held ? !held.radial && !held.moving : items.some(id => !radialNames[id])) controls.push(pair('side', [['above', 'Above'], ['below', 'Below']], side, 'Insert'));
+  if (held?.radial || items.some(id => radialNames[id])) controls.push(pair('symmetry', counts, symmetry, 'Symmetry'));
+  if (hasMount || held?.id === 'liquid') controls.push(feed('feed', crossfeed));
+  if (held && !held.moving) controls.push(button('place-selected', 'Place at sidebar selection',
+    held.radial ? 'Attach to selected' : 'Insert ' + side, held.radial && !host ? 'disabled' : ''));
   const cards = items.map(id => {
     const radial = Boolean(radialNames[id]);
     const part = catalog[id];
@@ -39,20 +41,20 @@ export function palette(editor, { category, side, symmetry, crossfeed }) {
     const detail = id === 'liquid' ? 'Radial decoupler · nose, tank, sea-level engine'
       : id === 'srb' ? 'Radial decoupler · solid motor'
       : radial ? 'Standalone radial set' : description(part);
-    return button(radial ? 'attach' : 'insert', (radial ? 'Attach ' : 'Insert ') + name,
+    return button('hold', 'Pick up ' + name,
       icon(part?.type ?? 'booster') + `<span><strong>${name}</strong><small>${detail}</small></span><b aria-hidden="true">+</b>`,
-      `data-id="${id}" ${radial && !host ? 'disabled' : ''}`);
+      `data-id="${id}" ${pressed(held?.id === id)}`);
   }).join('');
   return {
     tabs: partGroups.map(([name], i) => button('tab', name, name, `data-index="${i}" ${pressed(label === name)}`)).join(''),
     options: controls.join(''),
-    hint: !host && items.some(id => radialNames[id]) ? 'Select a core tank or pod to attach radial parts.'
+    hint: held ? (radialNames[held.id] ?? catalog[held.id].name) + (held.radial ? ' · Click a body surface · X symmetry · Esc cancel' : ' · Click a green joint · Esc cancel')
       : editor.selected ? 'Selected · ' + catalog[editor.selected.id].name : 'Choose a part to start the core.',
     cards,
   };
 }
 
-function radialRow(mount, index, selected) {
+function radialRow(mount, index, selected, active) {
   const kind = mountKind(mount);
   const attr = `data-index="${index}"`;
   const title = radialNames[kind];
@@ -60,10 +62,10 @@ function radialRow(mount, index, selected) {
     ${pair('mount-symmetry', counts, mount.symmetry, title + ' symmetry', attr)}
     ${kind === 'liquid' ? feed('mount-feed', Boolean(mount.crossfeed), attr) : ''}
     ${button('unmount', 'Remove ' + title, 'Remove', attr)}</div>` : '';
-  return `<div class="vab-mount"><span>${mount.symmetry}× ${title}</span>${tools}</div>`;
+  return `<div class="vab-mount">${button('select-mount', 'Select ' + title, mount.symmetry + '× ' + title, attr + ' ' + pressed(active))}${tools}</div>`;
 }
 
-export function stackRows(editor) {
+export function stackRows(editor, selectedMount) {
   const { core, radial } = editor.craft;
   if (!core.length) return '<p class="vab-empty">The core is empty. Insert a part from the catalog.</p>';
   return core.map((spec, i) => {
@@ -72,7 +74,7 @@ export function stackRows(editor) {
     const heading = core[i + 1]?.section !== stage ? `<h3>Stage ${stage + 1}</h3>` : '';
     const row = button('select', 'Select ' + part.name, icon(part.type) + part.name,
       `class="vab-core-part" data-key="${spec.key}" ${pressed(selected)}`);
-    const mounts = radial.map((m, j) => m.parent === spec.key ? radialRow(m, j, selected) : '').join('');
+    const mounts = radial.map((m, j) => m.parent === spec.key ? radialRow(m, j, selected, j === selectedMount) : '').join('');
     return heading + `<article class="vab-node${selected ? ' selected' : ''}">${row}${mounts}</article>`;
   }).reverse().join('');
 }

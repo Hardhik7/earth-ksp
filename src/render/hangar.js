@@ -3,13 +3,15 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, RingGeometry, Scene,
   SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
-import { createStackView, disposeRocket } from './rocketView.js';
+import { bindGestures } from '../vab/gestures.js';
+import { craftModel } from '../vab/model.js';
+import { createViewport } from '../vab/viewport.js';
 
-export function createHangar(container) {
+export function createHangar(container, actions) {
   const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true });
   const canvas = renderer.domElement;
-  canvas.setAttribute('aria-label', 'Live 3D preview of the assembled rocket');
-  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Rocket assembly viewport');
+  canvas.tabIndex = 0;
   container.prepend(canvas);
   const scene = new Scene();
   const camera = new PerspectiveCamera(36, 1, 0.05, 1000);
@@ -33,7 +35,8 @@ export function createHangar(container) {
   scene.add(marker);
   const bounds = new Box3();
   const target = new Vector3();
-  let model, drag;
+  const viewport = createViewport({ canvas, scene, camera, center: target, actions });
+  let model;
   let size = 10, zoom = 1, azimuth = 0.62, elevation = 0.19;
   let showCom = false;
 
@@ -55,23 +58,18 @@ export function createHangar(container) {
     marker.visible = showCom && !bounds.isEmpty();
     marker.quaternion.copy(camera.quaternion);
     marker.scale.setScalar(camera.position.distanceTo(marker.position) * 4.5 / height);
+    viewport.refresh(width, height);
     renderer.render(scene, camera);
   }
 
   new ResizeObserver(draw).observe(container);
-  canvas.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    drag = { x: event.clientX, y: event.clientY };
-    canvas.setPointerCapture(event.pointerId);
+  bindGestures(canvas, {
+    point: viewport.point, click: viewport.click, cancel: actions.cancel, draw,
+    orbit(dx, dy) {
+      azimuth += dx * 0.01;
+      elevation = Math.max(0.02, Math.min(1.35, elevation + dy * 0.008));
+    },
   });
-  canvas.addEventListener('pointermove', event => {
-    if (!drag || !event.isPrimary) return;
-    azimuth += (drag.x - event.clientX) * 0.01;
-    elevation = Math.max(0.02, Math.min(1.35, elevation + (event.clientY - drag.y) * 0.008));
-    drag = { x: event.clientX, y: event.clientY };
-    draw();
-  });
-  canvas.addEventListener('lostpointercapture', () => { drag = undefined; });
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
@@ -79,11 +77,14 @@ export function createHangar(container) {
     draw();
   }, { passive: false });
 
-  function update(vehicle, comY) {
-    if (model) disposeRocket(model);
-    model = createStackView(vehicle).group;
-    scene.add(model);
-    bounds.setFromObject(model);
+  function update(vehicle, comY, keepFrame = false) {
+    model?.dispose();
+    model = craftModel(vehicle);
+    scene.add(model.group);
+    viewport.setModel(model, vehicle);
+    marker.position.y = comY;
+    if (keepFrame) { draw(); return; }
+    bounds.setFromObject(model.group);
     const extent = bounds.getSize(new Vector3());
     const width = Math.max(extent.x, extent.z);
     const bottom = bounds.isEmpty() ? 0 : bounds.min.y;
@@ -98,8 +99,11 @@ export function createHangar(container) {
     stripe.scale.set(radius * 2, 1, radius);
     stripe.position.set(0, grid.position.y + 0.007, radius * 1.3);
     target.y = bottom + extent.y * 0.49;
-    marker.position.y = comY;
     draw();
   }
-  return { update, showCenter(visible) { showCom = visible; draw(); } };
+  return { update, configure(held, options, selected) {
+    viewport.configure(held, options, selected);
+    canvas.classList.toggle('placing', Boolean(held));
+    draw();
+  }, showCenter(visible) { showCom = visible; draw(); } };
 }
