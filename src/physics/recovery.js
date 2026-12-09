@@ -4,7 +4,7 @@ import { landAt } from './coastlines.js';
 import { earthAngle, rotateEarth, surfaceVelocity } from './earthFrame.js';
 import { orbitalElements } from './orbit.js';
 import { altitudeOf, groundRadius } from './state.js';
-import { dot, length, rotate, unit } from './vectors.js';
+import { dot, length, rotate, scale, sub, unit, vec } from './vectors.js';
 import { dryMass } from '../rocket/vehicle.js';
 
 const shieldAlignment = Math.cos(35 * Math.PI / 180);
@@ -71,7 +71,7 @@ export function updateThermal(state, dt) {
   const thermalMass = dryMass(state.vehicle[i], 0) + 0.5 * (state.fuel[i] + state.solids[i]);
   const capacity = Math.max(35_000, 420 * thermalMass / area);
   state.skinTemperature[i] = Math.max(ambient, temp + (energy - absorbed - radiation * dt) / capacity);
-  if (!state.cheats?.unbreakable && state.skinTemperature[i] > 1150) finishMission(state, 'Reentry Burnup');
+  if (!state.cheats?.unbreakable && state.skinTemperature[i] > 1150) destroyVehicle(state, 'Reentry Burnup');
 }
 
 export function recordFlight(state, properAcceleration = 0) {
@@ -85,37 +85,44 @@ export function recordFlight(state, properAcceleration = 0) {
   }
 }
 
-function finishMission(state, result) {
+function destroyVehicle(state, result) {
   state.mission.result = result;
   state.ignited = {};
-  state.crashed = result === 'Reentry Burnup' || result === 'Crash';
-  state.landed = !state.crashed;
+  state.crashed = true;
+  state.landed = false;
+  state.lunarTouchdown = false;
   state.solidLit = false;
   state.throttle = 0;
 }
 
 export function resolveContact(state, time) {
-  const speed = length(surfaceVelocity(state));
-  const unbreakable = Boolean(state.cheats?.unbreakable);
-  if (state.dominantBody === 'moon') {
-    state.mission.impactSpeed = speed;
-    const tolerance = state.vehicle[state.activeStage].legs && state.legsDeployed ? 8 : 2;
-    if (speed > tolerance && !unbreakable) finishMission(state, 'Crash');
-    else {
-      state.landed = state.lunarTouchdown = true;
-      state.throttle = 0;
-    }
+  if (state.landed || state.crashed) return;
+  const localUp = unit(state.position);
+  const surfVel = surfaceVelocity(state);
+  const radialSpeed = dot(surfVel, localUp);
+  const verticalImpact = Math.max(0, -radialSpeed);
+  const horizontalSpeed = length(sub(surfVel, scale(localUp, radialSpeed)));
+  const noseWorld = rotate(vec(0, 1, 0), state.attitude);
+  const tiltDeg = Math.acos(Math.max(-1, Math.min(1, dot(noseWorld, localUp)))) * 180 / Math.PI;
+
+  const lunar = state.dominantBody === 'moon';
+  const ground = rotateEarth(localUp, -earthAngle(time));
+  const splashdown = !lunar && groundRadius(state.position, time) <= EARTH_RADIUS &&
+    !landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);
+  const deployed = state.chute.phase === 'main' || state.chute.phase === 'drogue';
+  const main = state.chute.phase === 'main' && packStageIndex(state) >= 0 && state.chute.inflation > 0;
+  const legs = state.legsDeployed && state.vehicle.slice(state.activeStage).some(s => s.legs);
+  const assisted = legs || main || splashdown;
+  const unsafe = verticalImpact > (assisted ? 12 : 8) || horizontalSpeed > (assisted ? 6.5 : 4.5) ||
+    tiltDeg > (assisted ? 28 : 20);
+  state.mission.impactSpeed = length(surfVel);
+  if (!state.cheats?.unbreakable && unsafe) {
+    destroyVehicle(state, 'Crash');
     return;
   }
-  const ground = rotateEarth(unit(state.position), -earthAngle(time));
-  const land = groundRadius(state.position, time) > EARTH_RADIUS ||
-    landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);
-  state.mission.impactSpeed = speed;
-  if (unbreakable) {
-    state.landed = true;
-    state.crashed = false;
-    state.throttle = 0;
-    return;
-  }
-  finishMission(state, speed > 12 ? 'Crash' : land ? 'Safe Touchdown' : 'Safe Splashdown');
+  state.landed = true;
+  state.lunarTouchdown = lunar;
+  if (deployed) state.chute = { phase: 'packed', inflation: 0 };
+  if (lunar) return;
+  state.mission.result = splashdown ? 'Safe Splashdown' : 'Safe Touchdown';
 }

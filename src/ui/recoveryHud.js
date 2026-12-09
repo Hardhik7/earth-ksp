@@ -8,10 +8,12 @@ export function createRecoveryHud(arm, relaunch, openVab) {
   const temperature = byId('skin-temp');
   const ablator = byId('ablator');
   const heading = byId('mission-outcome');
+  const status = byId('mission-status');
   const launch = byId('summary-launch');
+  const vab = byId('summary-vab');
   button.addEventListener('click', arm);
   launch.addEventListener('click', () => { banner.hidden = true; relaunch(); });
-  byId('summary-vab').addEventListener('click', () => { banner.hidden = true; openVab(); });
+  vab.addEventListener('click', () => { banner.hidden = true; openVab(); });
   const labels = { packed: 'Arm chutes (P)', armed: 'Chutes armed', drogue: 'Drogue deployed', main: 'Main deployed' };
 
   return state => {
@@ -19,17 +21,20 @@ export function createRecoveryHud(arm, relaunch, openVab) {
     const hasPack = state.vehicle.slice(i).some(stage => stage.chutes);
     const label = hasPack ? labels[state.chute.phase] : 'No chute pack';
     if (button.textContent !== label) button.textContent = label;
-    button.disabled = !hasPack || state.chute.phase !== 'packed';
+    button.disabled = state.crashed || !hasPack || state.chute.phase !== 'packed';
     thermal.hidden = state.heatFlux < 10_000 && state.skinTemperature[i] < 390;
     if (!thermal.hidden) {
       temperature.textContent = format.format(state.skinTemperature[i]) + ' K';
       ablator.textContent = format.format(state.ablator[i]) + ' kg';
     }
-    const outcome = state.mission.result ?? (state.lunarTouchdown ? 'Safe Touchdown' : null);
+    const outcome = state.crashed ? state.mission.result ?? 'Crash'
+      : state.landed ? state.mission.result ?? (state.lunarTouchdown ? 'Safe Touchdown' : null) : null;
     banner.hidden = !outcome;
-    if (outcome) {
-      const title = state.crashed ? 'Vehicle Lost / ' + outcome : outcome;
-      if (heading.textContent !== title) heading.textContent = title;
-    }
+    if (!outcome) return;
+    const title = state.crashed ? 'Vehicle Lost' : 'Landed';
+    const action = state.crashed ? 'Return to VAB' : 'Recover / VAB';
+    if (status.textContent !== title) status.textContent = title;
+    if (heading.textContent !== outcome) heading.textContent = outcome;
+    if (vab.textContent !== action) vab.textContent = action;
   };
 }

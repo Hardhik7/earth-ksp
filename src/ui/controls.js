@@ -7,6 +7,7 @@ const freeCamHijacked = new Set([
   'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space',
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
 ]);
+const vehicleKeys = new Set([...freeCamHijacked, 'KeyZ', 'KeyX', 'KeyT', 'KeyP']);
 
 export function createControls(actions) {
   const pressed = new Set();
@@ -45,8 +46,9 @@ export function createControls(actions) {
     if (actions.isFreeCam?.() && freeCamHijacked.has(event.code)) return;
     if (event.code === 'Tab' && (!actions.inMap() || event.shiftKey)) return;
     if (event.code === 'KeyV' && actions.inMap()) return;
-    if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
+    if (event.code === 'Space' && tag === 'BUTTON') return;
     event.preventDefault();
+    if (actions.isVehicleLost?.() && vehicleKeys.has(event.code)) return;
     pressed.add(event.code);
     if (event.repeat) return;
     if (event.code === 'F2') actions.toggleHud?.();
@@ -68,6 +70,10 @@ export function createControls(actions) {
 
   const axis = (positive, negative) => Number(pressed.has(positive)) - Number(pressed.has(negative));
   function read() {
+    if (actions.isVehicleLost?.()) {
+      pressed.clear();
+      commands = {};
+    }
     const axes = {
       throttleAxis: Number(pressed.has('ShiftLeft') || pressed.has('ShiftRight'))
         - Number(pressed.has('ControlLeft') || pressed.has('ControlRight')),

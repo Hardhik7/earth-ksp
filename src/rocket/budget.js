@@ -41,7 +41,7 @@ export function burnBudget(source, requested = Infinity) {
     const spent = releasing.length && releasing.every(m => !state.vehicle[m.section].nodes.some(p =>
       p.branch === m.key && state.propellant[p.key] > 0));
     if (!burn.flow || (spent && !state.groupedLaunch)) {
-      if (!Number.isFinite(next) || state.crashed || state.mission.result) break;
+      if (!Number.isFinite(next) || state.crashed) break;
       fireNext(state);
       continue;
     }

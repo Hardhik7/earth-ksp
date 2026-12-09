@@ -123,7 +123,7 @@ test('100 km lunar orbit coasts in vacuum at high warp and stops for an unarmed 
 
 test('lunar landing legs permit a soft touchdown and subsequent liftoff, and hard impacts crash', () => {
   const lander = compileStack([preset.stack.at(-1)]);
-  for (const [deployed, descent, safe] of [[false, 1, true], [false, 5, false], [true, 5, true], [true, 12, false]]) {
+  for (const [deployed, descent, safe] of [[false, 1, true], [false, 5, true], [true, 5, true], [true, 16, false]]) {
     const state = createState('lunar-orbit', lander);
     state.position = vec(MOON_RADIUS + 0.1);
     state.velocity = add(groundVelocity(state.position, 'moon'), vec(-descent));
@@ -154,9 +154,14 @@ test('lunar rails stop at the first surface contact during a long warp step', ()
   assert.ok(length(propagateKepler(state, period).position) > MOON_RADIUS);
   const dt = sim.advanceRails(period * 20);
   assert.ok(dt > 0 && dt < period);
-  near(sim.snapshot().telemetry.altitude, 0, 1e-6);
+  const contact = sim.snapshot();
+  near(contact.telemetry.altitude, 0, 1e-6);
+  assert.equal(contact.crashed, false);
+  near(distance(contact.relative.velocity, propagateKepler(state, dt).velocity), 0, 1e-8);
   sim.step();
-  assert.equal(sim.snapshot().mission.result, 'Crash');
+  const impact = sim.snapshot();
+  assert.equal(impact.mission.result, 'Crash');
+  near(impact.mission.impactSpeed, contact.telemetry.surfaceSpeed, 1e-6);
 });
 
 test('Lunar Mission carries a powered, recoverable lander within its launch delta-v budget', () => {

@@ -100,6 +100,7 @@ function start() {
   const actions = {
     toggleStageLock,
     isStageLocked: () => stageLocked,
+    isVehicleLost: () => simulation?.crashed,
     inMap: () => mapView,
     isHudHidden: () => hudHidden,
     toggleHud: () => setHudHidden(!hudHidden),

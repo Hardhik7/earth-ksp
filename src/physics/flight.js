@@ -29,7 +29,6 @@ export function advanceFlight(state, dt, commands = {}) {
   const infiniteFuel = Boolean(cheats.infiniteFuel);
   const gravMult = cheats.gravityMultiplier ?? 1;
   igniteOnThrottle(state);
-  const axis = rotate(thrustAxis, state.attitude);
   function split(duration, segment, epoch) {
     updateChute(state, 0);
     const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
@@ -82,14 +81,16 @@ export function advanceFlight(state, dt, commands = {}) {
     // reassigns the reference point within the surviving hull, also during a burn.
     const priorCenter = state.comY;
     Object.assign(state, massProperties(state));
-    state.position = add(state.position, scale(rotate(thrustAxis, finalAttitude), state.comY - priorCenter));
-    if (contact !== null && !state.mission.result) {
+    const shiftedPosition = add(state.position, scale(rotate(thrustAxis, finalAttitude), state.comY - priorCenter));
+    if (contact !== null && !state.crashed) {
       resolveContact(state, epoch + contact);
-      state.position = impactPosition(state.position, epoch + contact, state.dominantBody, supportDepth(state));
-      state.angularVelocity = scale(state.angularVelocity, 0);
-      state.velocity = groundVelocity(state.position, state.dominantBody);
-    }
-    if (crossing !== null && contact === null) {
+      state.position = impactPosition(shiftedPosition, epoch + contact, state.dominantBody, supportDepth(state, shiftedPosition));
+      if (state.landed) {
+        state.angularVelocity = scale(state.angularVelocity, 0);
+        state.velocity = groundVelocity(state.position, state.dominantBody);
+      }
+    } else state.position = shiftedPosition;
+    if (crossing !== null && contact === null && !state.crashed) {
       switchPrimary(state, epoch + flown);
       state.maneuver = null;
       if (state.sasMode === 'maneuver') state.sasMode = 'stability';
@@ -98,18 +99,24 @@ export function advanceFlight(state, dt, commands = {}) {
   }
 
   let elapsed = 0;
-  while (elapsed < dt && !state.mission.result) {
+  while (elapsed < dt && !state.crashed) {
     const segment = poweredSegment(state, state.throttle, dt - elapsed, false, infiniteFuel);
     const { duration, thrust } = segment;
     if (state.landed) {
+      const axis = rotate(thrustAxis, state.attitude);
       const radial = unit(state.position);
       const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
       if (thrust * dot(axis, radial) > state.wetMass * support) {
         state.landed = false;
         state.lunarTouchdown = false;
+        state.mission.result = null;
       }
     }
     if (state.landed) {
+      if (commands.pitch || commands.yaw || commands.roll) {
+        state.angularVelocity = steeringRate(state, commands, duration, segment.engines);
+        state.attitude = rotateLocal(state.attitude, state.angularVelocity, duration);
+      } else state.angularVelocity = scale(state.angularVelocity, 0);
       if (!infiniteFuel) segment.consume(duration);
       Object.assign(state, massProperties(state));
       state.position = impactPosition(state.position, state.time + elapsed, state.dominantBody, supportDepth(state));

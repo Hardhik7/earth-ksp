@@ -105,7 +105,7 @@ function fire(state, index, grouped = false) {
 }
 
 export function fireNext(state) {
-  if (state.crashed || state.mission.result) return;
+  if (state.crashed) return;
   const parts = attachedParts(state);
   const pending = parts.filter(p => actionOf(state, p) > state.actionIndex);
   let [index] = pendingStages(state, parts);

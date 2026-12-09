@@ -3,6 +3,7 @@ import {
   Mesh, NormalBlending, ShaderMaterial, Vector3, DoubleSide,
 } from 'three';
 import { groundVelocity } from '../physics/earthFrame.js';
+import { moonAt } from '../physics/bodies.js';
 import { groundRadius } from '../physics/state.js';
 import { add, cross, dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
 import { SMOKE_FRAGMENT_SHADER, SMOKE_VERTEX_SHADER } from './shaders/smoke.glsl.js';
@@ -72,6 +73,8 @@ export function createSmokeEffect() {
   let prevTime = null;
   let prevPosition = null;
   let prevVehicle = null;
+  let prevBody = null;
+  let prevDestruction = null;
   let prng = 135792468;
 
   const rand = () => {
@@ -87,7 +90,6 @@ export function createSmokeEffect() {
   }
 
   function emit(state, nozzle, groundClearance, thrustFactor, groundFactor) {
-    if (activeCount >= MAX_SMOKE_PARTICLES) return;
     const up = unit(state.position);
     const exhaust = rotate(vec(0, -1, 0), state.attitude);
     const downDot = -dot(exhaust, up);
@@ -95,12 +97,16 @@ export function createSmokeEffect() {
     if (downDot > 0.15) {
       const rayDist = Math.min(80, groundClearance / downDot);
       const hit = add(nozzle, scale(exhaust, rayDist));
-      const hitR = groundRadius(hit, state.time);
+      const hitR = groundRadius(hit, state.time, state.dominantBody);
       targetPos = scale(unit(hit), hitR + 0.9);
     } else {
-      targetPos = scale(up, groundRadius(targetPos, state.time) + 0.9);
+      targetPos = scale(up, groundRadius(targetPos, state.time, state.dominantBody) + 0.9);
     }
+    puff(state, targetPos, up, thrustFactor, groundFactor);
+  }
 
+  function puff(state, targetPos, up, thrustFactor, groundFactor) {
+    if (activeCount >= MAX_SMOKE_PARTICLES) return;
     const { t1, t2 } = tangentBasis(up);
     const angle = rand() * Math.PI * 2;
     const radialOut = add(scale(t1, Math.cos(angle)), scale(t2, Math.sin(angle)));
@@ -117,18 +123,25 @@ export function createSmokeEffect() {
     p.rot = rand() * Math.PI * 2;
     p.spin = (rand() - 0.5) * 1.3;
     p.pos = spawnPos;
-    p.vel = add(groundVelocity(spawnPos), add(scale(radialOut, vRad), scale(up, vUp)));
+    p.vel = add(groundVelocity(spawnPos, state.dominantBody), add(scale(radialOut, vRad), scale(up, vUp)));
   }
 
   function update(state, sunDirection, cameraLocalPos, origin = state.position, visualOffset = vec()) {
     if (sunDirection) material.uniforms.uSunDirection.value.copy(sunDirection).normalize();
+    if (state.dominantBody === 'moon') {
+      const offset = moonAt(state.time).position;
+      origin = sub(origin, offset);
+      state = { ...state, position: state.relative?.position ?? sub(state.position, offset) };
+    }
 
     const jumped = prevPosition && length(sub(state.position, prevPosition)) > 500;
-    if (prevTime === null || state.time < prevTime || jumped || state.vehicle !== prevVehicle) {
+    if (prevTime === null || state.time < prevTime || jumped || state.vehicle !== prevVehicle || state.dominantBody !== prevBody) {
       reset();
+      prevDestruction = null;
       prevTime = state.time;
       prevPosition = { ...state.position };
       prevVehicle = state.vehicle;
+      prevBody = state.dominantBody;
     }
 
     const dt = Math.max(0, state.time - prevTime);
@@ -149,13 +162,13 @@ export function createSmokeEffect() {
         }
         const ageNorm = p.age / p.maxAge;
         const up = unit(p.pos);
-        const surfVel = groundVelocity(p.pos);
+        const surfVel = groundVelocity(p.pos, state.dominantBody);
         const relVel = sub(p.vel, surfVel);
         const nextRel = add(scale(relVel, drag), scale(up, 3.6 * (1 - 0.55 * ageNorm) * dt));
         p.vel = add(surfVel, nextRel);
         p.pos = add(p.pos, scale(p.vel, dt));
 
-        const minR = groundRadius(p.pos, state.time) + p.size * 0.22;
+        const minR = groundRadius(p.pos, state.time, state.dominantBody) + p.size * 0.22;
         const r = length(p.pos);
         if (r < minR) {
           p.pos = scale(up, minR);
@@ -170,7 +183,7 @@ export function createSmokeEffect() {
     const exhaust = rotate(vec(0, -1, 0), state.attitude);
     const nozzleOffset = add(scale(exhaust, state.comY ?? 0), visualOffset);
     const nozzle = add(state.position, nozzleOffset);
-    const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time));
+    const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time, state.dominantBody));
     const totalThrust = (state.liquidThrust ?? 0) + (state.solidThrust ?? 0);
     const groundFactor = 1 - smoothstep(45, SMOKE_MAX_ALTITUDE, groundClearance);
     const thrustFactor = totalThrust > 0 ? Math.min(1.4, Math.max(0.24, Math.pow(totalThrust / 3_420_000, 0.45))) : 0;
@@ -187,6 +200,15 @@ export function createSmokeEffect() {
     }
 
     const up = unit(state.position);
+    if (!state.crashed) prevDestruction = null;
+    if (state.crashed && state.destructionTime !== prevDestruction && state.time - state.destructionTime < 0.5) {
+      prevDestruction = state.destructionTime;
+      const site = state.mission.result === 'Crash'
+        ? scale(up, groundRadius(state.position, state.time, state.dominantBody) + 1.5)
+        : state.position;
+      activeCount = Math.min(activeCount, MAX_SMOKE_PARTICLES - 56);
+      for (let i = 0; i < 56; i++) puff(state, site, up, 1.2, 1);
+    }
     const sunDot = dot(up, unit({
       x: material.uniforms.uSunDirection.value.x,
       y: material.uniforms.uSunDirection.value.y,

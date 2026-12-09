@@ -1,9 +1,9 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide,
-  Group, Mesh, NormalBlending, ShaderMaterial,
+  Group, Mesh, Quaternion, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { densityAt } from '../physics/atmosphere.js';
-import { KARMAN_ALTITUDE, SEA_LEVEL_DENSITY } from '../physics/constants.js';
+import { EARTH_ROTATION_RATE, KARMAN_ALTITUDE, RAILS_WARP_THRESHOLD, SEA_LEVEL_DENSITY } from '../physics/constants.js';
 import { altitudeOf } from '../physics/state.js';
 import { PLUME_FRAGMENT_SHADER, PLUME_VERTEX_SHADER } from './shaders/plume.glsl.js';
 
@@ -26,10 +26,13 @@ export function computeVacuumBlend(altitude) {
 export function computePlumeParams(altitude, thrust, maxThrust, nozzleRadius) {
   const throttle = maxThrust > 0 ? clamp01(thrust / maxThrust) : 0;
   const vacuumBlend = computeVacuumBlend(altitude);
+  return { throttle, vacuumBlend, length: plumeLength(throttle, vacuumBlend, maxThrust, nozzleRadius), nozzleRadius };
+}
+
+function plumeLength(throttle, vacuumBlend, maxThrust, nozzleRadius) {
   const baseLength = Math.max(6.5, nozzleRadius * 11.5 + Math.sqrt(Math.max(0, maxThrust) / 100_000) * 1.65);
   const throttleScale = throttle > 0 ? 0.16 + 0.84 * Math.pow(throttle, 0.68) : 0;
-  const length = baseLength * throttleScale * (1 + 0.36 * vacuumBlend);
-  return { throttle, vacuumBlend, length, nozzleRadius };
+  return baseLength * throttleScale * (1 + 0.36 * vacuumBlend);
 }
 
 function createPlumeGeometry(radialSegments = 36, axialSegments = 26) {
@@ -71,43 +74,33 @@ function createPlumeGeometry(radialSegments = 36, axialSegments = 26) {
   return geometry;
 }
 
-function makeLayerMaterials(palette) {
+function makeLayerMaterials(uniforms) {
   return [2, 1, 0].map(layer => new ShaderMaterial({
-    uniforms: {
-      uNozzleRadius: { value: 1 },
-      uLength: { value: 10 },
-      uVacuumBlend: { value: 0 },
-      uLayer: { value: layer },
-      uThrottle: { value: 0 },
-      uTime: { value: 0 },
-      uCoreColor: { value: new Color(...palette.core) },
-      uMidColor: { value: new Color(...palette.mid) },
-      uOuterColor: { value: new Color(...palette.outer) },
-    },
+    uniforms: { ...uniforms, uLayer: { value: layer } },
     vertexShader: PLUME_VERTEX_SHADER,
     fragmentShader: PLUME_FRAGMENT_SHADER,
     transparent: true,
     depthTest: true,
     depthWrite: false,
-    blending: layer === 0 ? AdditiveBlending : NormalBlending,
+    blending: AdditiveBlending,
     side: DoubleSide,
+    forceSinglePass: true,
   }));
 }
 
-function updateMaterials(materials, params, time, palette) {
-  for (const mat of materials) {
-    mat.uniforms.uNozzleRadius.value = params.nozzleRadius;
-    mat.uniforms.uLength.value = params.length;
-    mat.uniforms.uVacuumBlend.value = params.vacuumBlend;
-    mat.uniforms.uThrottle.value = params.throttle;
-    mat.uniforms.uTime.value = time;
-    mat.uniforms.uCoreColor.value.setRGB(...palette.core);
-    mat.uniforms.uMidColor.value.setRGB(...palette.mid);
-    mat.uniforms.uOuterColor.value.setRGB(...palette.outer);
-  }
-}
-
-function createJet(geometry, materials) {
+function createJet(geometry, shared) {
+  const bend = new Vector2();
+  const uniforms = {
+    ...shared,
+    uPlumeBend: { value: bend },
+    uNozzleRadius: { value: 1 },
+    uLength: { value: 10 },
+    uThrottle: { value: 0 },
+    uCoreColor: { value: new Color() },
+    uMidColor: { value: new Color() },
+    uOuterColor: { value: new Color() },
+  };
+  const materials = makeLayerMaterials(uniforms);
   const group = new Group();
   for (const mat of materials) {
     const mesh = new Mesh(geometry, mat);
@@ -116,44 +109,100 @@ function createJet(geometry, materials) {
     mesh.frustumCulled = false;
     group.add(mesh);
   }
-  return group;
+  return { group, uniforms, materials, bend };
 }
 
 export function createPlumeEffect() {
   const group = new Group();
   const geometry = createPlumeGeometry();
-  const jets = [];
+  const shared = { uVacuumBlend: { value: 0 }, uTime: { value: 0 } };
+  const jets = new Map();
+  const airLocal = new Vector3();
+  const inverse = new Quaternion();
+  const target = new Vector2();
+  let lastTime = NaN, vehicle;
 
-  function update(state) {
+  function update(state, warp = 1) {
     const q = state.attitude;
     group.quaternion.set(q.x, q.y, q.z, q.w);
-    const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(state.relative?.position ?? state.position);
-    const engines = state.engines ?? [];
-    jets.forEach(jet => { jet.group.visible = false; });
-    engines.forEach(({ part, thrust }, index) => {
-      const stage = state.vehicle[part.section];
-      const tank = stage.nodes.find(p => p.type === 'tank' && p.branch === part.branch);
+    const reset = vehicle !== state.vehicle || state.time < lastTime;
+    if (reset) {
+      for (const jet of jets.values()) disposeJet(jet);
+      jets.clear();
+      vehicle = state.vehicle;
+    }
+    const dt = reset ? 1 / 60 : Math.min(0.12, state.time - lastTime);
+    const damping = -Math.expm1(-10 * dt);
+    lastTime = state.time;
+    for (const jet of jets.values()) jet.group.visible = false;
+    if (warp > RAILS_WARP_THRESHOLD || !state.engines?.length) {
+      for (const jet of jets.values()) jet.bend.set(0, 0);
+      return;
+    }
+
+    const pos = state.relative?.position ?? state.position;
+    const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(pos);
+    const vacuumBlend = computeVacuumBlend(altitude);
+    shared.uVacuumBlend.value = vacuumBlend;
+    shared.uTime.value = state.time;
+    airLocal.set(0, 0, 0);
+    if (state.velocity && vacuumBlend < 1) {
+      // The atmospheric model uses velocity relative to Earth's rotating surface.
+      airLocal.set(state.velocity.x - EARTH_ROTATION_RATE * pos.z,
+        state.velocity.y, state.velocity.z + EARTH_ROTATION_RATE * pos.x);
+      airLocal.applyQuaternion(inverse.copy(group.quaternion).invert());
+    }
+    const slip = 0.003 * (1 - vacuumBlend);
+    const turnX = -(state.angularVelocity?.z ?? 0);
+    const turnZ = state.angularVelocity?.x ?? 0;
+    const base = state.vehicle[state.activeStage].base + state.comY;
+    for (const { part, thrust } of state.engines) {
+      if (!(thrust > 0)) continue;
       const solid = part.type === 'srb';
-      const palette = solid ? PALETTES.srb : tank?.id.startsWith('methalox') ? PALETTES.methalox : PALETTES.kerolox;
-      if (!jets[index]) {
-        const materials = makeLayerMaterials(palette);
-        const jet = createJet(geometry, materials);
-        group.add(jet);
-        jets[index] = { materials, group: jet };
+      let jet = jets.get(part.key);
+      if (!jet) {
+        jet = createJet(geometry, shared);
+        jets.set(part.key, jet);
+        jet.group.name = part.key;
+        group.add(jet.group);
+        const tank = state.vehicle[part.section].nodes.find(p => p.type === 'tank' && p.branch === part.branch);
+        const fuel = part.fuelType ?? tank?.fuelType ?? tank?.id.split('-')[0];
+        const palette = solid ? PALETTES.srb : fuel === 'methalox' ? PALETTES.methalox : PALETTES.kerolox;
+        const { uniforms } = jet;
+        uniforms.uCoreColor.value.setRGB(...palette.core);
+        uniforms.uMidColor.value.setRGB(...palette.mid);
+        uniforms.uOuterColor.value.setRGB(...palette.outer);
       }
-      const jet = jets[index];
+      const { uniforms, bend } = jet;
+
+      // No gimbal angle is recorded in the snapshot. Approximate its visual response within the engine's travel.
+      const gimbal = Math.tan(part.gimbal ?? 0);
+      target.set(turnX, turnZ).multiplyScalar(2).clampLength(0, 1).multiplyScalar(gimbal);
+      target.x += 0.38 * turnX - slip * airLocal.x;
+      target.y += 0.38 * turnZ - slip * airLocal.z;
+      bend.lerp(target.clampLength(0, 0.6), damping);
+      if (target.lengthSq() === 0 && bend.lengthSq() < 1e-8) bend.set(0, 0);
+
       jet.group.visible = true;
-      jet.group.name = part.key;
-      const base = state.vehicle[state.activeStage].base + state.comY;
       jet.group.position.set(part.x, part.y - part.height / 2 - base, part.z);
       const radius = part.diameter * 0.5 * (solid ? 0.85 : part.id === 'vacuum' ? 0.88 : 0.74);
-      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius), state.time, palette);
-    });
+      const throttle = part.thrust > 0 ? clamp01(thrust / part.thrust) : 0;
+      uniforms.uNozzleRadius.value = radius;
+      uniforms.uThrottle.value = throttle;
+      uniforms.uLength.value = plumeLength(throttle, vacuumBlend, part.thrust, radius);
+    }
+    for (const jet of jets.values()) if (!jet.group.visible) jet.bend.set(0, 0);
+  }
+
+  function disposeJet(jet) {
+    jet.group.removeFromParent();
+    for (const material of jet.materials) material.dispose();
   }
 
   function dispose() {
     geometry.dispose();
-    for (const jet of jets) jet.materials.forEach(mat => mat.dispose());
+    for (const jet of jets.values()) disposeJet(jet);
+    jets.clear();
     group.removeFromParent();
   }
 

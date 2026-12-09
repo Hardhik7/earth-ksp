@@ -142,7 +142,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     lunarMap(map, origin);
     stars(origin, light.effectiveStarDarkness, cameraPosition, pixelRatio);
     sunSky(cameraPosition, origin, light.effectiveDaylight, map.moon?.position, sun.position);
-    rocket(snapshot, sun.position, camera.position, origin, options);
+    rocket(snapshot, sun.position, camera.position, origin, options, mapActive);
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
     renderer.render(scene, camera);

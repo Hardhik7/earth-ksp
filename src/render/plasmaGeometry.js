@@ -76,6 +76,7 @@ export function stageHeatingShell(stage, stageAbove, materials) {
 }
 
 function mirrorBranch(srcNode, dstParent, materials, pairs) {
+  if (srcNode.userData.skipPlasmaMirror) return;
   const dst = new Group();
   if (srcNode.isMesh && srcNode.geometry) {
     buildWeldedNormalAttribute(srcNode.geometry);

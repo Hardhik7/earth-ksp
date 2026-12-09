@@ -1,3 +1,4 @@
+import { createCryoEffect } from './cryoEffect.js';
 import { Group } from 'three';
 import { RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from '../physics/constants.js';
 import { partMeshes } from './partMeshes.js';
@@ -46,7 +47,7 @@ export function disposeRocket(group) {
 function updateVibration(group, attitude, state, { paused, warp = 1 }) {
   const solidThrust = state.solidThrust ?? 0;
   const thrust = (state.liquidThrust ?? 0) + solidThrust;
-  if (paused || warp > RAILS_WARP_THRESHOLD || state.crashed || state.mission?.result || thrust <= 0) {
+  if (paused || warp > RAILS_WARP_THRESHOLD || state.crashed || thrust <= 0) {
     group.position.set(0, 0, 0);
     return;
   }
@@ -65,6 +66,7 @@ function updateVibration(group, attitude, state, { paused, warp = 1 }) {
 }
 
 export function createRocketView(scene) {
+  const cryo = createCryoEffect();
   const canopy = createCanopy();
   const plume = createPlumeEffect();
   const smoke = createSmokeEffect();
@@ -73,14 +75,14 @@ export function createRocketView(scene) {
   const visual = new Group();
   root.add(visual);
   visual.add(plume.group, plasma.group, canopy.group);
-  scene.add(root, smoke.mesh);
+  scene.add(root, smoke.mesh, cryo.group);
   let keys = new Set();
   let vehicle;
   let rocket;
   let detached = [];
   const attitude = (view, q) => view.quaternion.set(q.x, q.y, q.z, q.w);
 
-  const update = (state, sunDirection, cameraPosition, origin = state.position, options = {}) => {
+  const update = (state, sunDirection, cameraPosition, origin = state.position, options = {}, mapActive = false) => {
     if (vehicle !== state.vehicle) {
       if (rocket) disposeRocket(rocket.group);
       vehicle = state.vehicle;
@@ -92,8 +94,10 @@ export function createRocketView(scene) {
     attitude(rocket.group, state.attitude);
     updateVibration(visual, rocket.group.quaternion, state, options);
     rocket.stack(state.activeStage, state.legsDeployed, state.comY);
+    rocket.group.visible = !state.crashed;
+    cryo.update(state, origin, cameraPosition, mapActive, options.warp, sunDirection);
     canopy.update(state);
-    plume.update(state);
+    plume.update(state, options.warp);
     smoke.update(state, sunDirection, cameraPosition, origin, visual.position);
     plasma.update(state, rocket.group);
     while (detached.length > state.debris.length) disposeRocket(detached.pop());
@@ -116,6 +120,7 @@ export function createRocketView(scene) {
     if (rocket) disposeRocket(rocket.group);
     detached.forEach(disposeRocket);
     root.removeFromParent();
+    cryo.dispose();
     canopy.dispose();
     plume.dispose();
     smoke.dispose();
