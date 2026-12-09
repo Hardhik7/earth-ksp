@@ -1,12 +1,12 @@
 import { groundRadius } from './state.js';
 import { dot, length, scale, sub } from './vectors.js';
 
-export function contactTime(start, end, dt, sample, epoch = 0, body) {
+export function contactTime(start, end, dt, sample, epoch = 0, body, depth = () => 0) {
   const displacement = sub(end.position, start.position);
   const squaredDistance = dot(displacement, displacement);
-  if (!squaredDistance) return null;
-  const clearance = (position, t) => length(position) - groundRadius(position, epoch + t, body);
-  const closest = Math.max(0, Math.min(1, -dot(start.position, displacement) / squaredDistance));
+
+  const clearance = (position, t) => length(position) - groundRadius(position, epoch + t, body) - depth(position, t);
+  const closest = Math.max(0, Math.min(1, -dot(start.position, displacement) / (squaredDistance || 1)));
   let high = dt;
   if (clearance(end.position, dt) > 0) {
     high = closest * dt;
@@ -21,6 +21,6 @@ export function contactTime(start, end, dt, sample, epoch = 0, body) {
   return high;
 }
 
-export function impactPosition(position, time = 0, body) {
-  return scale(position, groundRadius(position, time, body) / length(position));
+export function impactPosition(position, time = 0, body, depth = 0) {
+  return scale(position, (groundRadius(position, time, body) + depth) / length(position));
 }

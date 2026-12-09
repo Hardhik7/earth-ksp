@@ -86,15 +86,15 @@ export function createSmokeEffect() {
     geometry.instanceCount = 0;
   }
 
-  function emit(state, groundClearance, thrustFactor, groundFactor) {
+  function emit(state, nozzle, groundClearance, thrustFactor, groundFactor) {
     if (activeCount >= MAX_SMOKE_PARTICLES) return;
     const up = unit(state.position);
     const exhaust = rotate(vec(0, -1, 0), state.attitude);
     const downDot = -dot(exhaust, up);
-    let targetPos = sub(state.position, scale(up, groundClearance));
+    let targetPos = sub(nozzle, scale(up, groundClearance));
     if (downDot > 0.15) {
       const rayDist = Math.min(80, groundClearance / downDot);
-      const hit = add(state.position, scale(exhaust, rayDist));
+      const hit = add(nozzle, scale(exhaust, rayDist));
       const hitR = groundRadius(hit, state.time);
       targetPos = scale(unit(hit), hitR + 0.9);
     } else {
@@ -167,7 +167,10 @@ export function createSmokeEffect() {
       }
     }
 
-    const groundClearance = Math.max(0, length(state.position) - groundRadius(state.position, state.time));
+    const exhaust = rotate(vec(0, -1, 0), state.attitude);
+    const nozzleOffset = scale(exhaust, state.comY ?? 0);
+    const nozzle = add(state.position, nozzleOffset);
+    const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time));
     const totalThrust = (state.liquidThrust ?? 0) + (state.solidThrust ?? 0);
     const groundFactor = 1 - smoothstep(45, SMOKE_MAX_ALTITUDE, groundClearance);
     const thrustFactor = totalThrust > 0 ? Math.min(1.4, Math.max(0.24, Math.pow(totalThrust / 3_420_000, 0.45))) : 0;
@@ -175,7 +178,7 @@ export function createSmokeEffect() {
     if (dt > 0 && dt <= 2 && totalThrust > 0 && groundClearance <= SMOKE_MAX_ALTITUDE) {
       spawnCarry += Math.min(dt, 0.1) * 76 * groundFactor * Math.min(1.25, thrustFactor);
       while (spawnCarry >= 1 && activeCount < MAX_SMOKE_PARTICLES) {
-        emit(state, groundClearance, thrustFactor, groundFactor);
+        emit(state, nozzle, groundClearance, thrustFactor, groundFactor);
         spawnCarry -= 1;
       }
       if (activeCount >= MAX_SMOKE_PARTICLES) spawnCarry = 0;
@@ -195,10 +198,9 @@ export function createSmokeEffect() {
     material.uniforms.uSunDaylight.value = sunDaylight;
     material.uniforms.uPadNightFactor.value = padNightFactor;
 
-    const exhaust = state.attitude ? rotate(vec(0, -1, 0), state.attitude) : scale(up, -1);
-    const glowOffset = scale(exhaust, 2.0);
+    const glowOffset = add(nozzleOffset, scale(exhaust, 2.0));
     const minClear = groundClearance < 3 ? 1.85 : 0.9;
-    const lift = Math.max(0, minClear - (groundClearance + dot(glowOffset, up)));
+    const lift = Math.max(0, minClear - (groundClearance + 2 * dot(exhaust, up)));
     material.uniforms.uNozzleGlowPos.value.set(
       glowOffset.x + up.x * lift,
       glowOffset.y + up.y * lift,

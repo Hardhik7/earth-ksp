@@ -1,23 +1,26 @@
+import { normalizeVehicle } from '../rocket/legacyVehicle.js';
 import { inertialState, moonAt } from './bodies.js';
 import { SOI_WARP_LEAD, soiCrossingTime } from './encounter.js';
 import { advanceDebris, coastDebris, railsBoundary } from './debris.js';
+import { impactPosition } from './events.js';
+import { railsContactTime } from './railsContact.js';
 import { advanceFlight } from './flight.js';
 import { recordFlight, updateThermal } from './recovery.js';
 import { orbitalElements } from './orbit.js';
-import { burnSegment } from '../rocket/propulsion.js';
-import { separate } from '../rocket/staging.js';
+import { poweredSegment, initFeeds, importTotals, syncTotals } from '../rocket/feeds.js';
+import { fireNext } from '../rocket/staging.js';
 import { burnSchedule } from '../rocket/burnTime.js';
-import { attachedDryMass } from '../rocket/vehicle.js';
+import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
 import { dragAcceleration, dynamicPressure } from './atmosphere.js';
 import { referenceVelocity, steeringRate, thrustAxis, velocityModeOf } from './attitude.js';
 import { MOON_SOI, PHYSICS_STEP, RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from './constants.js';
 import { groundVelocity, surfaceVelocity } from './earthFrame.js';
 import { gravity } from './gravity.js';
-import { inboundCrossingTime, propagateKepler } from './kepler.js';
+import { propagateKepler } from './kepler.js';
 import { editNode, placeNode } from './maneuver.js';
 import { canopyArea, packStageIndex } from './recovery.js';
-import { altitudeOf, createState, elevation } from './state.js';
-import { add, dot, length, rotate, rotateLocal, scale, sub, unit } from './vectors.js';
+import { altitudeOf, createState, elevation, groundRadius } from './state.js';
+import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 
 const clamp01 = n => Math.max(0, Math.min(1, n));
 export function createSimulation(orbit = false, vehicle) {
@@ -26,6 +29,24 @@ export function createSimulation(orbit = false, vehicle) {
 
 export function simulateFlight(initialState) {
   const state = { ...initialState, maxQ: 0, maneuver: null };
+  const legacy = state.vehicle.some(stage => !stage.nodes);
+  state.vehicle = normalizeVehicle(state.vehicle);
+  if (!state.propellant) initFeeds(state);
+  importTotals(state);
+  Object.assign(state, massProperties(state));
+  if (legacy) {
+    const axis = rotate(thrustAxis, state.attitude);
+    state.position = add(state.position, scale(axis, state.comY));
+    if (state.landed) state.velocity = groundVelocity(state.position, state.dominantBody);
+    if (state.activeStage || state.throttle || state.solidLit) {
+      const stage = state.vehicle[state.activeStage];
+      state.actionIndex = stage.engine?.stageIndex ?? 0;
+      for (const p of stage.nodes) if (p.type === 'engine' || (p.type === 'srb' && state.solidLit)) state.ignited[p.key] = true;
+      state.groupedLaunch = true;
+    }
+    state.debris = state.debris.map(piece => ({ ...piece, nodes: state.vehicle[piece.stage].nodes,
+      pivot: vec(0, state.vehicle[piece.stage].base) }));
+  }
   let rails = null;
   let reachedRailsBoundary = false;
   let warpInterrupted = false;
@@ -40,7 +61,11 @@ export function simulateFlight(initialState) {
 
   function applyCommands(commands) {
     if (state.mission.result) return;
-    if (commands.toggleLegs && state.vehicle.slice(state.activeStage).some(s => s.legs)) state.legsDeployed = !state.legsDeployed;
+    if (commands.toggleLegs && state.vehicle.slice(state.activeStage).some(s => s.legs)) {
+      state.legsDeployed = !state.legsDeployed;
+      Object.assign(state, massProperties(state));
+      if (state.landed) state.position = impactPosition(state.position, state.time, state.dominantBody, supportDepth(state));
+    }
     if (commands.armChutes && state.chute.phase === 'packed' && state.vehicle.slice(state.activeStage).some(s => s.chutes)) {
       state.chute.phase = 'armed';
     }
@@ -55,10 +80,11 @@ export function simulateFlight(initialState) {
     if (commands.sasMode && (commands.sasMode !== 'maneuver' || state.maneuver)) {
       state.sas = true;
       state.sasMode = commands.sasMode;
+      state.holdAttitude = null;
     }
     if (commands.velocityMode) state.velocityMode = commands.velocityMode;
     if (commands.stage) {
-      separate(state);
+      fireNext(state);
       rails = null;
     }
     if (!state.crashed && commands.throttle !== undefined) state.throttle = clamp01(commands.throttle);
@@ -69,25 +95,28 @@ export function simulateFlight(initialState) {
     rails = null;
     reachedRailsBoundary = false;
     applyCommands(commands);
-    state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * dt);
-    state.angularVelocity = steeringRate(state, commands, dt);
-    if (state.cheats?.freezePhysics) {
-      state.attitude = rotateLocal(state.attitude, state.angularVelocity, dt);
-      return;
+    let remaining = dt;
+    while (remaining > 0 && !state.mission.result) {
+      const slice = Math.min(PHYSICS_STEP, remaining);
+      state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * slice);
+      if (state.cheats?.freezePhysics) {
+        state.angularVelocity = steeringRate(state, commands, slice);
+        state.attitude = rotateLocal(state.attitude, state.angularVelocity, slice);
+      } else {
+        const flown = advanceFlight(state, slice, commands);
+        for (const debris of state.debris) advanceDebris(debris, flown, state.time, state.vehicle);
+        state.time += flown;
+      }
+      remaining -= slice;
     }
-    dt = advanceFlight(state, dt);
-    for (const debris of state.debris) advanceDebris(debris, dt, state.time, state.vehicle);
-    state.time += dt;
   }
 
   function warpLimit(input = {}) {
     if (state.mission.result || state.cheats?.freezePhysics || (state.cheats?.gravityMultiplier ?? 1) !== 1) {
       return RAILS_WARP_THRESHOLD;
     }
-    const i = state.activeStage;
-    const stage = state.vehicle[i];
     const throttle = input.throttleAxis > 0 ? 1 : state.throttle;
-    const powered = burnSegment(stage, throttle, state.fuel[i], state.solids[i], state.solidLit || throttle > 0);
+    const powered = poweredSegment(state, throttle);
     return powered.thrust > 0 || state.throttle > 0 || input.throttleAxis > 0 || length(state.position) <= railsBoundary(state.dominantBody) + 1e-7
       || reachedRailsBoundary || state.landed || state.crashed ? RAILS_WARP_THRESHOLD : Infinity;
   }
@@ -107,9 +136,21 @@ export function simulateFlight(initialState) {
   function advanceRails(duration, input = {}) {
     warpInterrupted = false;
     if (duration <= 0 || warpLimit(input) === RAILS_WARP_THRESHOLD) return 0;
+    // An armed maneuver slews in ordinary fixed-step flight before entering rails.
+    const began = state.time;
+    if (!rails && burnWarpStop !== null && state.sasMode === 'maneuver') {
+      const until = Math.min(began + duration, burnWarpStop);
+      const aligned = () => dot(rotate(thrustAxis, state.attitude), unit(state.maneuver.remaining)) > 1 - 1e-10
+        && length(state.angularVelocity) < 0.0001;
+      while (state.time < until && !aligned() && warpLimit(input) === Infinity && !approachingEvent()) {
+        step({}, Math.min(PHYSICS_STEP, until - state.time));
+      }
+      duration -= state.time - began;
+      if (duration <= 0 || warpLimit(input) !== Infinity) return state.time - began;
+    }
     if (!rails) {
       rails = { dominantBody: state.dominantBody, position: state.position, velocity: state.velocity, epoch: state.time };
-      rails.entry = inboundCrossingTime(rails, railsBoundary(state.dominantBody));
+      rails.entry = railsContactTime(state);
     }
     const entry = rails.epoch + rails.entry;
     const burn = burnSchedule(state);
@@ -126,8 +167,7 @@ export function simulateFlight(initialState) {
     if (orbit?.ap?.eta != null && orbit.ap.eta <= dt) state.mission.maxAltitude = Math.max(state.mission.maxAltitude, orbit.ap.altitude);
     Object.assign(state, propagateKepler(rails, end - rails.epoch));
     if (dt > 0) {
-      state.angularVelocity = steeringRate(state, input, dt);
-      state.attitude = rotateLocal(state.attitude, state.angularVelocity, dt);
+      state.angularVelocity = vec();
       for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle);
     }
     state.time = end;
@@ -138,7 +178,7 @@ export function simulateFlight(initialState) {
       reachedRailsBoundary = true;
       rails = null;
     }
-    return dt;
+    return state.time - began;
   }
 
   function snapshot() {
@@ -147,12 +187,14 @@ export function simulateFlight(initialState) {
     const stage = state.vehicle[i];
     const axis = rotate(thrustAxis, state.attitude);
     const relative = { position: { ...state.position }, velocity: { ...state.velocity }, dominantBody: state.dominantBody };
+    const asl = altitudeOf(state.position, state.dominantBody);
+    const radarAltitude = length(state.position) - groundRadius(state.position, state.time, state.dominantBody) - supportDepth(state);
     const speed = length(state.velocity);
     const solidFuel = state.solids[i];
-    const maxThrust = state.crashed ? 0 : burnSegment(stage, 1, fuel, solidFuel, true).thrust;
-    const { liquidThrust, solidThrust } = burnSegment(stage, state.throttle, fuel, solidFuel, state.solidLit);
+    const maxThrust = state.crashed ? 0 : poweredSegment(state, 1, Infinity, true).thrust;
+    const { liquidThrust, solidThrust, engines } = poweredSegment(state, state.throttle);
     const totalThrust = state.crashed ? 0 : liquidThrust + solidThrust;
-    const totalMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids, state.ablator) + fuel + solidFuel;
+    const totalMass = state.wetMass;
     const capacity = stage.tank.capacity + (stage.booster?.capacity ?? 0);
     const gravMult = state.cheats?.gravityMultiplier ?? 1;
     let gForce = 0;
@@ -162,11 +204,13 @@ export function simulateFlight(initialState) {
       gForce = dot(radial, axis) * support / SURFACE_GRAVITY;
     } else if (!state.crashed && totalMass > 0) {
       const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
-      const drag = dragAcceleration(state, stage.dragArea ?? stage.diameter, totalMass, canopyArea(packStage, state.chute, state.chute.inflation));
+      const drag = dragAcceleration(state, dragDiameter(state), totalMass, canopyArea(packStage, state.chute, state.chute.inflation));
       gForce = dot(add(drag, scale(axis, totalThrust / totalMass)), axis) / SURFACE_GRAVITY;
     }
     return {
       ...state,
+      engines: state.crashed ? [] : engines,
+      propellant: { ...state.propellant }, ignited: { ...state.ignited },
       mission: { ...state.mission },
       chute: { ...state.chute },
       skinTemperature: [...state.skinTemperature],
@@ -184,7 +228,8 @@ export function simulateFlight(initialState) {
         ...item, ...inertialState(item, state.time), attitude: { ...item.attitude },
       })),
       telemetry: {
-        altitude: altitudeOf(state.position, state.dominantBody),
+        // The landing altimeter measures hull clearance. Orbital altitude uses the inertial CoM.
+        altitude: asl < 10_000 ? radarAltitude : asl, radarAltitude,
         surfaceSpeed: length(surfaceVelocity(state)),
         orbitalSpeed: speed,
         velocityMode: velocityModeOf(state),
@@ -202,7 +247,11 @@ export function simulateFlight(initialState) {
     rails = null;
     reachedRailsBoundary = false;
     burnWarpStop = null;
+    const fuel = [...state.fuel], solids = [...state.solids];
     fn(state);
+    if (state.fuel.some((v, i) => v !== fuel[i]) || state.solids.some((v, i) => v !== solids[i])) importTotals(state);
+    syncTotals(state);
+    Object.assign(state, massProperties(state));
   }
 
   return { applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
@@ -211,5 +260,3 @@ export function simulateFlight(initialState) {
     cancelBurnWarp() { burnWarpStop = null; },
   };
 }
-
-

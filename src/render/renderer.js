@@ -1,4 +1,4 @@
-﻿import { stackHeight } from '../rocket/vehicle.js';
+import { stackHeight } from '../rocket/vehicle.js';
 import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { ATMOSPHERE_TOP, EARTH_RADIUS } from '../physics/constants.js';
 import { dot, unit } from '../physics/vectors.js';
@@ -111,7 +111,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       cameraPosition = origin;
     } else {
       origin = snapshot.position;
-      cameraPosition = update(snapshot.position, height * 0.30, map, delta, {
+      cameraPosition = update(snapshot.position, 0, map, delta, {
         snapshot,
         warp: options.warp ?? 1,
         paused: Boolean(options.paused),
@@ -126,6 +126,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     ambient.intensity = light.ambientIntensity;
     earth(cameraPosition, origin, snapshot.time, sun.position, {
       attitude: snapshot.attitude,
+      comY: snapshot.comY, rocketPosition: snapshot.position,
       dominantBody: snapshot.dominantBody,
       vehicle: snapshot.vehicle,
       landed: snapshot.landed,

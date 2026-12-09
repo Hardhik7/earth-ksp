@@ -1,7 +1,7 @@
 import { PointLight, SpotLight } from 'three';
 import { earthAngle, rotateEarth } from '../physics/earthFrame.js';
 import { PAD_ANCHOR, PAD_HEIGHT } from '../physics/state.js';
-import { dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
+import { add, dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
 import { DEFAULT_SUN_DIRECTION, smoothstep } from './atmosphereMath.js';
 import {
   buildLaunchpadModel, HINGE_TO_CENTER, OPEN_YAW, REST_YAW,
@@ -129,12 +129,13 @@ export function createLaunchpad() {
     plumeLight.intensity = plume.intensity;
     plumeLight.visible = plume.intensity > 0.05;
     if (plumeLight.visible) {
-      const up = unit(origin);
+      const rocket = flight.rocketPosition ?? origin;
+      const up = unit(rocket);
       const exhaust = flight?.attitude ? rotate(vec(0, -1, 0), flight.attitude) : scale(up, -1);
-      const offset = scale(exhaust, 2.0);
+      const offset = add(sub(rocket, origin), scale(exhaust, 2.0 + (flight.comY ?? 0)));
       const horiz = length(sub(padOffset, scale(padUp, dot(padOffset, padUp))));
       const minAlt = dominantBody === 'earth' && horiz < 12 ? 1.85 : 0.9;
-      const lift = Math.max(0, minAlt - (altitude + dot(offset, up)));
+      const lift = Math.max(0, minAlt - (altitude + dot(scale(exhaust, 2), up)));
       plumeLight.position.set(offset.x + up.x * lift, offset.y + up.y * lift, offset.z + up.z * lift);
     }
   }

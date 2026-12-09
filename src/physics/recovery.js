@@ -58,7 +58,7 @@ export function updateThermal(state, dt) {
   const energy = flux * dt;
   const shield = state.vehicle[i].shield;
   let absorbed = 0;
-  if (aligned && shield && flux > 10_000) {
+  if (aligned && shield && state.deployedShields?.[shield.key] && flux > 10_000) {
     const area = Math.PI * (shield.diameter / 2) ** 2;
     const loss = Math.min(state.ablator[i], energy * 0.985 * area / 40e6);
     absorbed = loss * 40e6 / area;

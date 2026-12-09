@@ -1,0 +1,80 @@
+import { engineOutput } from './propulsion.js';
+
+export const attachedParts = state => state.vehicle.slice(state.activeStage).flatMap(stage => stage.nodes);
+
+export function initFeeds(state) {
+  state.propellant = {};
+  state.ignited = {};
+  const bottom = state.vehicle[state.activeStage].nodes.find(p => !p.branch && p.height > 0);
+  state.deployedShields = bottom?.type === 'shield' ? { [bottom.key]: true } : {};
+  state.actionIndex = -1;
+  for (const p of attachedParts(state)) if (p.capacity) state.propellant[p.key] = p.capacity;
+}
+
+export function syncTotals(state) {
+  state.fuel.fill(0);
+  state.solids.fill(0);
+  state.solidLit = false;
+  for (const p of attachedParts(state)) {
+    if (!p.capacity) continue;
+    const solid = p.type === 'srb';
+    (solid ? state.solids : state.fuel)[p.section] += state.propellant[p.key] ?? 0;
+    if (solid && state.ignited[p.key] && state.propellant[p.key] > 0) state.solidLit = true;
+  }
+}
+
+// Import aggregate fuel edits made through the original save/cheat API.
+export function importTotals(state) {
+  for (let i = state.activeStage; i < state.vehicle.length; i++) {
+    for (const [type, target] of [['srb', state.solids[i]], ['tank', state.fuel[i]]]) {
+      const tanks = state.vehicle[i].nodes.filter(p => p.type === type);
+      const sum = tanks.reduce((n, p) => n + state.propellant[p.key], 0);
+      if (sum === target) continue;
+      const capacity = tanks.reduce((n, p) => n + p.capacity, 0);
+      for (const p of tanks) state.propellant[p.key] = target * (sum ? state.propellant[p.key] / sum : p.capacity / capacity);
+    }
+  }
+}
+
+function feedFor(engine, tanks, all) {
+  if (engine.type === 'srb') return [engine];
+  const local = tanks.filter(p => p.section === engine.section);
+  const own = local.filter(p => p.branch === engine.branch);
+  const fuelType = engine.fuelType ?? all.find(p => p.type === 'tank' && p.section === engine.section && p.branch === engine.branch)?.fuelType;
+  const compatible = p => !fuelType || (p.fuelType ?? p.id.split('-')[0]) === fuelType;
+  if (engine.branch) {
+    if (own.length || !engine.crossfeed) return own.filter(compatible);
+    return local.filter(p => !p.branch && compatible(p));
+  }
+  const side = local.filter(p => p.branch && p.crossfeed && compatible(p));
+  return side.length ? side : own.filter(compatible);
+}
+
+export function poweredSegment(state, throttle, limit = Infinity, preview = false, infiniteFuel = false) {
+  const all = attachedParts(state);
+  const tanks = all.filter(p => p.type === 'tank' && state.propellant[p.key] > 0);
+  const rates = {}, engines = [];
+  let liquidThrust = 0, solidThrust = 0, flow = 0;
+  for (const p of all) {
+    if (p.type !== 'engine' && p.type !== 'srb') continue;
+    if (!state.ignited[p.key] && !(preview && p.stageIndex === 0 && state.actionIndex < 0)) continue;
+    const feed = feedFor(p, tanks, all);
+    const available = feed.reduce((sum, tank) => sum + state.propellant[tank.key], 0);
+    if (!available) continue;
+    const { thrust, flow: rate } = engineOutput(p, p.type === 'srb' ? 1 : throttle, available);
+    if (!thrust) continue;
+    for (const tank of feed) rates[tank.key] = (rates[tank.key] ?? 0) + rate * state.propellant[tank.key] / available;
+    engines.push({ part: p, thrust });
+    if (p.type === 'srb') solidThrust += thrust;
+    else liquidThrust += thrust;
+    flow += rate;
+  }
+  const ends = Object.entries(rates).map(([key, rate]) => [key, state.propellant[key] / rate]);
+  const duration = infiniteFuel ? limit : Math.min(limit, ...ends.map(([, t]) => t));
+  return { duration, engines, thrust: liquidThrust + solidThrust, liquidThrust, solidThrust, flow,
+    consume(dt) {
+      for (const [key, end] of ends) state.propellant[key] = dt >= end ? 0 : Math.max(0, state.propellant[key] - dt * rates[key]);
+      syncTotals(state);
+    },
+  };
+}

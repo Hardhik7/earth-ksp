@@ -122,52 +122,38 @@ function createJet(geometry, materials) {
 export function createPlumeEffect() {
   const group = new Group();
   const geometry = createPlumeGeometry();
-  const liquidMaterials = makeLayerMaterials(PALETTES.kerolox);
-  const solidMaterials = makeLayerMaterials(PALETTES.srb);
+  const jets = [];
 
-  const liquidJet = createJet(geometry, liquidMaterials);
-  const solidLeft = createJet(geometry, solidMaterials);
-  const solidRight = createJet(geometry, solidMaterials);
-  group.add(liquidJet, solidLeft, solidRight);
-
-  function update(state, stage) {
-    const { x, y, z, w } = state.attitude;
-    group.position.set(0, 0, 0);
-    group.quaternion.set(x, y, z, w);
-
-    const altitude = state.dominantBody === 'moon' ? Infinity : state.telemetry?.altitude ?? altitudeOf(state.position);
-    const liquidThrust = state.liquidThrust ?? 0;
-    const solidThrust = state.solidThrust ?? 0;
-    const time = state.time ?? 0;
-
-    liquidJet.visible = Boolean(stage?.engine) && liquidThrust > 0;
-    if (liquidJet.visible) {
-      const enginePart = stage.parts?.find(part => part.type === 'engine')
-        ?? { id: stage.decoupler ? 'sea-level' : 'vacuum', diameter: stage.diameter, height: 2.6 };
-      const nozzleRadius = (enginePart.diameter / 2) * (enginePart.id === 'vacuum' ? 0.88 : 0.74);
-      liquidJet.position.set(0, enginePart.height * 0.02, 0);
-      const isMethalox = stage.parts?.some(part => part.type === 'tank' && part.id.startsWith('methalox'));
-      const palette = isMethalox ? PALETTES.methalox : PALETTES.kerolox;
-      const params = computePlumeParams(altitude, liquidThrust, stage.engine.thrust, nozzleRadius);
-      updateMaterials(liquidMaterials, params, time, palette);
-    }
-
-    const hasSolid = Boolean(stage?.booster) && solidThrust > 0;
-    solidLeft.visible = solidRight.visible = hasSolid;
-    if (hasSolid) {
-      const { booster } = stage;
-      const offset = stage.diameter / 2 + booster.diameter * 0.43;
-      const nozzleRadius = (booster.diameter / 2) * 0.85;
-      solidLeft.position.set(-offset, 0.02, 0);
-      solidRight.position.set(offset, 0.02, 0);
-      const params = computePlumeParams(altitude, solidThrust, booster.thrust, nozzleRadius);
-      updateMaterials(solidMaterials, params, time, PALETTES.srb);
-    }
+  function update(state) {
+    const q = state.attitude;
+    group.quaternion.set(q.x, q.y, q.z, q.w);
+    const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(state.relative?.position ?? state.position);
+    const engines = state.engines ?? [];
+    jets.forEach(jet => { jet.group.visible = false; });
+    engines.forEach(({ part, thrust }, index) => {
+      const stage = state.vehicle[part.section];
+      const tank = stage.nodes.find(p => p.type === 'tank' && p.branch === part.branch);
+      const solid = part.type === 'srb';
+      const palette = solid ? PALETTES.srb : tank?.id.startsWith('methalox') ? PALETTES.methalox : PALETTES.kerolox;
+      if (!jets[index]) {
+        const materials = makeLayerMaterials(palette);
+        const jet = createJet(geometry, materials);
+        group.add(jet);
+        jets[index] = { materials, group: jet };
+      }
+      const jet = jets[index];
+      jet.group.visible = true;
+      jet.group.name = part.key;
+      const base = state.vehicle[state.activeStage].base + state.comY;
+      jet.group.position.set(part.x, part.y - part.height / 2 - base, part.z);
+      const radius = part.diameter * 0.5 * (solid ? 0.85 : part.id === 'vacuum' ? 0.88 : 0.74);
+      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius), state.time, palette);
+    });
   }
 
   function dispose() {
     geometry.dispose();
-    for (const mat of [...liquidMaterials, ...solidMaterials]) mat.dispose();
+    for (const jet of jets) jet.materials.forEach(mat => mat.dispose());
     group.removeFromParent();
   }
 

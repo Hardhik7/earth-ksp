@@ -1,3 +1,6 @@
+import { normalizeVehicle } from '../rocket/legacyVehicle.js';
+import { massProperties, supportDepth } from '../rocket/massProperties.js';
+import { initFeeds } from '../rocket/feeds.js';
 import { bodyRadius, bodyGM } from './bodies.js';
 import { EARTH_RADIUS } from './constants.js';
 import { stages } from '../rocket/parts.js';
@@ -20,12 +23,13 @@ export function groundRadius(inertial, time = 0, body = 'earth') {
 }
 
 export function createState(orbit = false, vehicle = stages) {
+  vehicle = normalizeVehicle(vehicle);
   const lunar = orbit === 'lunar-orbit';
   const dominantBody = lunar ? 'moon' : 'earth';
   const altitude = lunar ? 100_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
   const radius = bodyRadius(dominantBody) + altitude;
   const position = vec(radius, 0, 0);
-  return {
+  const state = {
     dominantBody, legsDeployed: false,
     position,
     velocity: orbit ? vec(0, 0, -Math.sqrt(bodyGM(dominantBody) / radius)) : groundVelocity(position, dominantBody),
@@ -51,6 +55,13 @@ export function createState(orbit = false, vehicle = stages) {
     debris: [],
     cheats: { infiniteFuel: false, unbreakable: false, freezePhysics: false, gravityMultiplier: 1 },
   };
+  initFeeds(state);
+  Object.assign(state, massProperties(state));
+  if (!orbit) {
+    state.position.x += supportDepth(state);
+    state.velocity = groundVelocity(state.position, dominantBody);
+  }
+  return state;
 }
 
 export function elevation(position, axis) {
@@ -58,4 +69,3 @@ export function elevation(position, axis) {
 }
 
 export const altitudeOf = (position, body) => length(position) - bodyRadius(body);
-

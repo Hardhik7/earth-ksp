@@ -1,7 +1,8 @@
-import { burnSegment } from '../rocket/propulsion.js';
-import { attachedDryMass } from '../rocket/vehicle.js';
+import { poweredSegment } from '../rocket/feeds.js';
+import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
+import { igniteOnThrottle } from '../rocket/staging.js';
 import { dragAcceleration, dynamicPressure } from './atmosphere.js';
-import { thrustAxis } from './attitude.js';
+import { steeringRate, thrustAxis } from './attitude.js';
 import { integratedSoiCrossing } from './encounter.js';
 import { switchPrimary, spinRate } from './bodies.js';
 import { groundVelocity, rotateEarth } from './earthFrame.js';
@@ -22,25 +23,28 @@ export function followGround(body, dt) {
   body.attitude = { x: c * x + s * z, y: c * y + s * w, z: c * z - s * x, w: c * w - s * y };
 }
 
-export function advanceFlight(state, dt) {
-  const i = state.activeStage;
-  const stage = state.vehicle[i];
-  const baseMass = attachedDryMass(i, state.fuel, state.vehicle, state.solids, state.ablator);
+export function advanceFlight(state, dt, commands = {}) {
+  const diameter = dragDiameter(state);
   const cheats = state.cheats ?? {};
   const infiniteFuel = Boolean(cheats.infiniteFuel);
   const gravMult = cheats.gravityMultiplier ?? 1;
-  if (state.throttle > 0 && state.solids[i] > 0) state.solidLit = true;
+  igniteOnThrottle(state);
   const axis = rotate(thrustAxis, state.attitude);
   function split(duration, segment, epoch) {
     updateChute(state, 0);
     const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
     const chuteArea = offset => canopyArea(packStage, state.chute, inflationAfter(state.chute, offset));
-    const start = { position: state.position, velocity: state.velocity, fuel: state.fuel[i] + state.solids[i] };
+    const interval = duration;
+    const predicted = steeringRate(state, commands, duration, segment.engines);
+    const rateAt = t => add(scale(state.angularVelocity, 1 - t / interval), scale(predicted, t / interval));
+    const midpointRate = t => scale(add(state.angularVelocity, rateAt(t)), 0.5);
+    const attitudeAt = t => rotateLocal(state.attitude, midpointRate(t), t);
+    const start = { position: state.position, velocity: state.velocity, fuel: state.wetMass };
     const sample = time => integrate(start, time, (point, offset) => {
-      const mass = baseMass + Math.max(0, point.fuel);
-      const drag = dragAcceleration({ ...point, dominantBody: state.dominantBody }, stage.dragArea ?? stage.diameter, mass, chuteArea(offset));
+      const mass = point.fuel;
+      const drag = dragAcceleration({ ...point, dominantBody: state.dominantBody }, diameter, mass, chuteArea(offset));
       const acceleration = add(gravity(point.position, state.dominantBody, gravMult), drag);
-      const attitude = rotateLocal(state.attitude, state.angularVelocity, offset);
+      const attitude = attitudeAt(offset);
       return {
         position: point.velocity,
         velocity: add(acceleration, scale(rotate(thrustAxis, attitude), segment.thrust / mass)),
@@ -53,30 +57,36 @@ export function advanceFlight(state, dt) {
       duration = crossing;
       end = sample(duration);
     }
-    const contact = contactTime(start, end, duration, sample, epoch, state.dominantBody);
+    const contact = contactTime(start, end, duration, sample, epoch, state.dominantBody,
+      (position, t) => supportDepth(state, position, attitudeAt(t)));
     const final = contact === null ? end : sample(contact);
     const flown = contact ?? duration;
-    const remaining = segment.remaining(flown);
+    const finalRate = rateAt(flown);
+    const finalAttitude = attitudeAt(flown);
     if (state.maneuver && segment.thrust) {
-      const midpoint = rotateLocal(state.attitude, state.angularVelocity, flown / 2);
-      state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), baseMass + start.fuel, flown);
+      const midpoint = attitudeAt(flown / 2);
+      state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), start.fuel, flown);
     }
-    if (!infiniteFuel) {
-      state.fuel[i] = remaining.fuel;
-      state.solids[i] = remaining.solidFuel;
-    }
+    if (!infiniteFuel) segment.consume(flown);
     state.position = final.position;
     state.velocity = final.velocity;
-    state.attitude = rotateLocal(state.attitude, state.angularVelocity, flown);
+    state.attitude = finalAttitude;
+    state.angularVelocity = finalRate;
     state.maxQ = Math.max(state.maxQ, dynamicPressure(state));
-    const mass = baseMass + final.fuel;
-    const drag = dragAcceleration(state, stage.dragArea ?? stage.diameter, mass, chuteArea(flown));
+    const mass = final.fuel;
+    const drag = dragAcceleration(state, diameter, mass, chuteArea(flown));
     state.chute.inflation = inflationAfter(state.chute, flown);
     recordFlight(state, length(add(drag, scale(rotate(thrustAxis, state.attitude), segment.thrust / mass))));
     updateThermal(state, flown);
+    // The RK4 velocity is the mass-weighted rigid-body velocity. Removing mass
+    // reassigns the reference point within the surviving hull, also during a burn.
+    const priorCenter = state.comY;
+    Object.assign(state, massProperties(state));
+    state.position = add(state.position, scale(rotate(thrustAxis, finalAttitude), state.comY - priorCenter));
     if (contact !== null && !state.mission.result) {
       resolveContact(state, epoch + contact);
-      state.position = impactPosition(state.position, epoch + contact, state.dominantBody);
+      state.position = impactPosition(state.position, epoch + contact, state.dominantBody, supportDepth(state));
+      state.angularVelocity = scale(state.angularVelocity, 0);
       state.velocity = groundVelocity(state.position, state.dominantBody);
     }
     if (crossing !== null && contact === null) {
@@ -89,23 +99,20 @@ export function advanceFlight(state, dt) {
 
   let elapsed = 0;
   while (elapsed < dt && !state.mission.result) {
-    const segment = burnSegment(stage, state.throttle, state.fuel[i], state.solids[i], state.solidLit, dt - elapsed);
+    const segment = poweredSegment(state, state.throttle, dt - elapsed, false, infiniteFuel);
     const { duration, thrust } = segment;
     if (state.landed) {
       const radial = unit(state.position);
       const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
-      const supportedMass = baseMass + state.fuel[i] + state.solids[i];
-      if (thrust * dot(axis, radial) > supportedMass * support) {
+      if (thrust * dot(axis, radial) > state.wetMass * support) {
         state.landed = false;
         state.lunarTouchdown = false;
       }
     }
     if (state.landed) {
-      const remaining = segment.remaining(duration);
-      if (!infiniteFuel) {
-        state.fuel[i] = remaining.fuel;
-        state.solids[i] = remaining.solidFuel;
-      }
+      if (!infiniteFuel) segment.consume(duration);
+      Object.assign(state, massProperties(state));
+      state.position = impactPosition(state.position, state.time + elapsed, state.dominantBody, supportDepth(state));
       followGround(state, duration);
     } else {
       elapsed += split(duration, segment, state.time + elapsed);
@@ -115,4 +122,3 @@ export function advanceFlight(state, dt) {
   }
   return elapsed;
 }
-

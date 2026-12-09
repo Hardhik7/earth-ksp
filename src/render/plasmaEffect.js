@@ -45,6 +45,7 @@ function makeMaterial(mode, side, normalOffset = 0) {
 }
 
 function readAblatorAmount(state) {
+  if (Array.isArray(state.ablator)) return state.ablator[state.activeStage];
   if (typeof state.ablator === 'number') return state.ablator;
   if (typeof state.ablatorMass === 'number') return state.ablatorMass;
   if (typeof state.telemetry?.ablator === 'number') return state.telemetry.ablator;
@@ -177,7 +178,7 @@ export function createPlasmaEffect() {
       conformalContainer.visible = true;
       syncConformalMirror(mirrorPairs);
     } else {
-      let stackY = 0;
+      let stackY = -(state.comY ?? 0);
       fallbackViews.forEach((view, i) => {
         const active = i >= state.activeStage;
         view.visible = active;
@@ -204,7 +205,7 @@ export function createPlasmaEffect() {
     plasmaLight.visible = true;
     plasmaLight.position.set(
       flowVec.x * (radius + 1.5),
-      centerY + flowVec.y * (height * 0.42 + 1.2),
+      centerY - (state.comY ?? 0) + flowVec.y * (height * 0.42 + 1.2),
       flowVec.z * (radius + 1.5),
     );
     const flicker = 0.86 + 0.14 * (

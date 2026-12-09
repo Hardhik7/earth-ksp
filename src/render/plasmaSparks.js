@@ -129,7 +129,7 @@ export function createPlasmaSparks() {
         const r = capR * Math.sqrt(rand());
         lx = p.x + Math.cos(a) * r;
         ly = ax >= 0 ? p.yBase + p.height : p.yBase;
-        lz = Math.sin(a) * r;
+        lz = p.z + Math.sin(a) * r;
         normalLocal = vec(Math.cos(a) * 0.35, ax >= 0 ? 1 : -1, Math.sin(a) * 0.35);
       } else {
         const t = rand();
@@ -139,11 +139,11 @@ export function createPlasmaSparks() {
         const ct = Math.cos(theta);
         const st = Math.sin(theta);
         lx = p.x + ct * r;
-        lz = st * r;
+        lz = p.z + st * r;
         normalLocal = vec(ct, 0, st);
       }
 
-      const spawnOffset = rotate({ x: lx, y: ly, z: lz }, ctx.attitude);
+      const spawnOffset = rotate({ x: lx, y: ly - (state.comY ?? 0), z: lz }, ctx.attitude);
       const swirl = add(scale(t1, (rand() - 0.5) * 0.45), scale(t2, (rand() - 0.5) * 0.45));
       const radial = unit(add(rotate(unit(normalLocal), ctx.attitude), swirl));
       return { spawnOffset, radial };

@@ -179,7 +179,7 @@ export function createEngineAudio({
     const opening = chute !== prevChute && (chute === 'drogue' || chute === 'main');
     prevChute = chute;
     const params = computeAudioParams(snapshot, { ...options, muted });
-    const currentStage = snapshot?.activeStage ?? 0;
+    const currentStage = snapshot?.debris?.length ?? snapshot?.activeStage ?? 0;
     const solidLit = Boolean(snapshot?.solidLit && params.solidThrust > 0);
 
     if (!ctx || !nodes || ctx.state === 'suspended' || ctx.state === 'closed') {
@@ -220,7 +220,7 @@ export function createEngineAudio({
       playStageClunk(ctx, nodes.flightBusGain, nodes.crackleBuffer, activeCues);
     }
 
-    const liquidIgnited = params.liquidThrust > 0 && (prevLiquidThrust <= 0 || stageChanged);
+    const liquidIgnited = params.liquidThrust > 0 && (prevLiquidThrust <= 0 || (stageChanged && !params.solidThrust && !prevSolidLit));
     const solidIgnited = solidLit && (!prevSolidLit || stageChanged);
     if ((liquidIgnited || solidIgnited) && (lastThumpAt < 0 || now - lastThumpAt > 0.08)) {
       lastThumpAt = now;

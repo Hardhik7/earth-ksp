@@ -1,6 +1,6 @@
+import { hullProfile } from '../rocket/hull.js';
 import { BufferAttribute, CylinderGeometry, Group, Mesh } from 'three';
 
-const PART_ORDER = ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler'];
 
 export function buildWeldedNormalAttribute(geometry) {
   if (!geometry) return null;
@@ -51,61 +51,11 @@ export function buildWeldedNormalAttribute(geometry) {
   return attr;
 }
 
-function layoutParts(stage) {
-  if (stage.parts) return stage.parts;
-  const upper = !stage.decoupler;
-  return [
-    { id: upper ? 'vacuum' : 'sea-level', type: 'engine', height: 2.6 },
-    { id: 'kerolox-large', type: 'tank', height: stage.height - (upper ? 9.6 : 3.15) },
-    upper ? { type: 'pod', height: 7 } : { type: 'decoupler', height: 0.55 },
-  ].map(part => ({ ...part, diameter: stage.diameter }));
-}
-
 function stageShellSpecs(stage, stageAbove, yOffset = 0) {
-  const specs = [];
-  const parts = layoutParts(stage);
-  let y = yOffset;
-  for (const type of PART_ORDER) {
-    for (const part of parts.filter(item => item.type === type)) {
-      const r = (type === 'decoupler'
-        ? Math.min(stage.diameter, stageAbove?.diameter ?? stage.diameter)
-        : type === 'nose'
-          ? Math.min(stage.diameter, parts.find(item => item.type === 'pod')?.diameter ?? stage.diameter) * 0.45
-          : part.diameter) / 2;
-      if (type === 'nose') {
-        specs.push({ x: 0, rTop: 0.05, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
-      } else if (type === 'pod') {
-        specs.push({ x: 0, rTop: r * 0.49, rBottom: r, height: part.height * 0.78, yCenter: y + part.height * 0.44 });
-        specs.push({ x: 0, rTop: r * 0.36, rBottom: r * 0.49, height: part.height * 0.18, yCenter: y + part.height * 0.91 });
-      } else if (type === 'shield') {
-        specs.push({ x: 0, rTop: r, rBottom: r * 0.89, height: part.height, yCenter: y + part.height * 0.5 });
-      } else if (type === 'chutes') {
-        specs.push({ x: 0, rTop: r * 0.81, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
-      } else if (type === 'tank' || type === 'decoupler') {
-        specs.push({ x: 0, rTop: r, rBottom: r, height: part.height, yCenter: y + part.height * 0.5 });
-      } else if (type === 'engine') {
-        specs.push({ x: 0, rTop: r * 0.92, rBottom: r * 0.92, height: part.height * 0.34, yCenter: y + part.height * 0.83 });
-        specs.push({
-          x: 0,
-          rTop: r * 0.38,
-          rBottom: r * (part.id === 'vacuum' ? 0.9 : 0.71),
-          height: part.height * 0.68,
-          yCenter: y + part.height * 0.35,
-        });
-      }
-      y += part.height;
-    }
-  }
-  if (stage.booster) {
-    const { height: h, diameter } = stage.booster;
-    const r = diameter / 2;
-    const offset = stage.diameter / 2 + diameter * 0.43;
-    for (const x of [-offset, offset]) {
-      specs.push({ x, rTop: 0.04, rBottom: r, height: h * 0.14, yCenter: yOffset + h * 0.93 });
-      specs.push({ x, rTop: r, rBottom: r, height: h * 0.77, yCenter: yOffset + h * 0.48 });
-    }
-  }
-  return specs;
+  return stage.nodes.flatMap(p => hullProfile(p).filter(() => p.height > 0).map(([top, bottom, h, y]) => ({
+    x: p.x, z: p.z, rTop: p.diameter * top / 2, rBottom: p.diameter * bottom / 2,
+    height: p.height * h, yCenter: p.y - stage.base + yOffset + p.height * (y - 0.5),
+  })));
 }
 
 export function stageHeatingShell(stage, stageAbove, materials) {
@@ -116,7 +66,7 @@ export function stageHeatingShell(stage, stageAbove, materials) {
     buildWeldedNormalAttribute(geom);
     for (let k = 0; k < matList.length; k++) {
       const mesh = new Mesh(geom, matList[k]);
-      mesh.position.set(spec.x, spec.yCenter, 0);
+      mesh.position.set(spec.x, spec.yCenter, spec.z);
       mesh.renderOrder = 3.5 + k * 0.02;
       mesh.frustumCulled = false;
       group.add(mesh);
@@ -178,9 +128,7 @@ export function computeVehicleExtent(vehicle, activeStage = 0) {
     height += stage.height;
     const r = stage.diameter * 0.5;
     radius = Math.max(radius, r);
-    if (stage.booster) {
-      radius = Math.max(radius, r + stage.booster.diameter * 0.93);
-    }
+    for (const p of stage.nodes) radius = Math.max(radius, Math.hypot(p.x, p.z) + p.diameter / 2);
   }
   const safeHeight = Math.max(1, height);
   return { centerY: safeHeight * 0.5, radius, height: safeHeight };
@@ -193,7 +141,7 @@ export function buildActiveHullPrimitives(vehicle, activeStage = 0) {
     const stage = vehicle[i];
     for (const spec of stageShellSpecs(stage, vehicle[i + 1], stackY)) {
       primitives.push({
-        x: spec.x,
+        x: spec.x, z: spec.z,
         yBase: spec.yCenter - spec.height * 0.5,
         height: spec.height,
         rBottom: spec.rBottom,

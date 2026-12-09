@@ -1,3 +1,4 @@
+import { supportDepth } from '../rocket/massProperties.js';
 import { bodyGM, bodyRadius, moonAt } from '../physics/bodies.js';
 import { ATMOSPHERE_TOP, EARTH_GM, EARTH_RADIUS, MOON_GM, MOON_RADIUS, MOON_SOI } from '../physics/constants.js';
 import { earthAngle, groundVelocity, localFrame, rotateEarth } from '../physics/earthFrame.js';
@@ -230,6 +231,12 @@ export function applyTeleport(state, patch) {
   if (patch.sas !== undefined) state.sas = patch.sas;
   if (patch.sasMode) state.sasMode = patch.sasMode;
   if (patch.velocityMode) state.velocityMode = patch.velocityMode;
+  state.holdAttitude = null;
+  if (state.landed) {
+    state.position = add(state.position, scale(unit(state.position), supportDepth(state)));
+    state.velocity = groundVelocity(state.position, state.dominantBody);
+  }
+  for (const p of state.vehicle.flatMap(s => s.nodes)) if (p.type === 'srb') delete state.ignited[p.key];
   state.mission.result = null;
   const alt = length(state.position) - bodyRadius(state.dominantBody);
   state.mission.maxAltitude = Math.max(state.mission.maxAltitude, alt);

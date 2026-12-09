@@ -1,3 +1,4 @@
+import { compileCraft } from './rocket/assembly.js';
 import { compileStack, presets } from './rocket/builder.js';
 import { createRecoveryHud } from './ui/recoveryHud.js';
 import './ui/recovery.css';
@@ -31,7 +32,7 @@ function start() {
   const flight = document.getElementById('flight-interface');
   const vab = document.getElementById('vab');
   let renderer;
-  let vehicle = compileStack(presets[1].stack);
+  let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
   let orbitStart = view === 'lunar-orbit' ? view : view === 'orbit';
   const focuses = ['Rocket', 'Earth', 'Moon'];
@@ -59,7 +60,7 @@ function start() {
   function setStart(nextOrbit) {
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
-    const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)]) : vehicle;
+    const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
     simulation = createSimulation(orbitStart, stack);
     simulation.mutateState(state => { state.cheats = { ...cheats }; });
     focusIndex = 0;
@@ -241,5 +242,3 @@ try {
   notice.textContent = 'The 3D view could not start. Check that WebGL 2 is available in your browser.';
   console.error(error);
 }
-
-

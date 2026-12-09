@@ -1,4 +1,5 @@
-﻿import { catalog, compileStack, partGroups, presets, stackProblem } from '../rocket/builder.js';
+import { compileCraft } from '../rocket/assembly.js';
+import { catalog, compileStack, partGroups, presets, stackProblem } from '../rocket/builder.js';
 import { engineering, stackHeight } from '../rocket/vehicle.js';
 
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
@@ -66,7 +67,7 @@ export function createBuilder(root, preview, launch) {
   }
 
   function draw({ updatePreview = true } = {}) {
-    vehicle = compileStack(stack);
+    vehicle = currentPreset == null ? compileStack(stack, { legacyThrottleStaging: false }) : compileCraft(presets[currentPreset].craft);
     const stats = engineering(vehicle);
     const problem = stackProblem(vehicle);
     valid = !problem;
@@ -170,5 +171,3 @@ export function createBuilder(root, preview, launch) {
   loadPreset(1);
   draw();
 }
-
-
