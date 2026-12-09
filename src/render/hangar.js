@@ -1,7 +1,7 @@
-﻿import { stackHeight } from '../rocket/vehicle.js';
 import {
-  AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, GridHelper,
-  Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+  AmbientLight, Box3, BoxGeometry, CylinderGeometry, DirectionalLight, GridHelper, Group,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, RingGeometry, Scene,
+  SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
 import { createStackView, disposeRocket } from './rocketView.js';
 
@@ -25,57 +25,81 @@ export function createHangar(container) {
   const stripe = new Mesh(new BoxGeometry(1, 0.012, 0.035),
     new MeshStandardMaterial({ color: 0xf0bb64 }));
   scene.add(new AmbientLight(0xb6cfe3, 1.25), key, rim, deck, lip, grid, stripe);
-  let model;
-  let size = 10;
-  let azimuth = 0.62;
-  let drag;
+
+  const marker = new Group();
+  const ink = new MeshBasicMaterial({ color: 0x8dffce, depthTest: false, depthWrite: false });
+  marker.add(new Mesh(new RingGeometry(0.78, 1, 40), ink), new Mesh(new SphereGeometry(0.32, 12, 8), ink));
+  marker.traverse(p => { p.renderOrder = 10; });
+  scene.add(marker);
+  const bounds = new Box3();
   const target = new Vector3();
+  let model, drag;
+  let size = 10, zoom = 1, azimuth = 0.62, elevation = 0.19;
+  let showCom = false;
 
   function draw() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!model || !width || !height) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-    renderer.setSize(width, height, false);
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.75);
+    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+    if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
+      renderer.setSize(width, height, false);
+    }
     camera.aspect = width / height;
-    const distance = size * 1.96 / Math.min(1, camera.aspect / 0.77);
-    camera.position.set(Math.sin(azimuth) * distance, target.y + distance * 0.20, Math.cos(azimuth) * distance);
+    const distance = zoom * size * 1.96 / Math.min(1, camera.aspect / 0.77);
+    const horizontal = Math.cos(elevation) * distance;
+    camera.position.set(Math.sin(azimuth) * horizontal, target.y + distance * Math.sin(elevation), Math.cos(azimuth) * horizontal);
     camera.far = distance + size * 20;
     camera.lookAt(target);
     camera.updateProjectionMatrix();
+    marker.visible = showCom && !bounds.isEmpty();
+    marker.quaternion.copy(camera.quaternion);
+    marker.scale.setScalar(camera.position.distanceTo(marker.position) * 4.5 / height);
     renderer.render(scene, camera);
   }
 
   new ResizeObserver(draw).observe(container);
   canvas.addEventListener('pointerdown', event => {
-    drag = event.clientX;
+    if (!event.isPrimary || event.button !== 0) return;
+    drag = { x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', event => {
-    if (drag === undefined) return;
-    azimuth += (drag - event.clientX) * 0.012;
-    drag = event.clientX;
+    if (!drag || !event.isPrimary) return;
+    azimuth += (drag.x - event.clientX) * 0.01;
+    elevation = Math.max(0.02, Math.min(1.35, elevation + (event.clientY - drag.y) * 0.008));
+    drag = { x: event.clientX, y: event.clientY };
     draw();
   });
   canvas.addEventListener('lostpointercapture', () => { drag = undefined; });
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
+    zoom = Math.max(0.3, Math.min(3, zoom * Math.exp(event.deltaY * unit * 0.001)));
+    draw();
+  }, { passive: false });
 
-  return vehicle => {
+  function update(vehicle, comY) {
     if (model) disposeRocket(model);
     model = createStackView(vehicle).group;
     scene.add(model);
-    const height = stackHeight(vehicle);
-    const width = Math.max(...vehicle.map(stage => stage.diameter + 2 * (stage.booster?.diameter ?? 0)));
-    size = Math.max(5, height, width * 1.2);
+    bounds.setFromObject(model);
+    const extent = bounds.getSize(new Vector3());
+    const width = Math.max(extent.x, extent.z);
+    const bottom = bounds.isEmpty() ? 0 : bounds.min.y;
+    size = Math.max(5, extent.y, width * 1.2);
     const radius = Math.max(width * 0.77, size * 0.27);
     deck.scale.set(radius, radius, radius);
-    deck.position.y = -0.067 * radius;
+    deck.position.y = bottom - 0.067 * radius;
     lip.scale.setScalar(radius);
-    lip.position.y = -0.045 * radius;
+    lip.position.y = bottom - 0.045 * radius;
     grid.scale.setScalar(size);
-    grid.position.y = -0.139 * radius;
+    grid.position.y = bottom - 0.139 * radius;
     stripe.scale.set(radius * 2, 1, radius);
     stripe.position.set(0, grid.position.y + 0.007, radius * 1.3);
-    target.y = height * 0.49;
+    target.y = bottom + extent.y * 0.49;
+    marker.position.y = comY;
     draw();
-  };
+  }
+  return { update, showCenter(visible) { showCom = visible; draw(); } };
 }
-

@@ -1,4 +1,5 @@
 import { vec } from '../physics/vectors.js';
+import { EARTH_GM, EARTH_RADIUS } from '../physics/constants.js';
 import { attachedParts, importTotals, initFeeds, poweredSegment } from './feeds.js';
 import { massProperties } from './massProperties.js';
 import { fireNext } from './staging.js';
@@ -20,6 +21,7 @@ export function burnBudget(source, requested = Infinity) {
     propellant: { ...source.propellant } };
   importTotals(state);
   const deltaV = source.vehicle.map(() => 0);
+  const stageTwr = source.vehicle.map(() => undefined);
   let time = 0, available = 0;
   if (state.actionIndex < 0) {
     state.groupedLaunch = Boolean(state.vehicle[0]?.legacyThrottleStaging);
@@ -27,6 +29,10 @@ export function burnBudget(source, requested = Infinity) {
   }
   while (true) {
     const burn = poweredSegment(state, 1);
+    const stage = Math.min(deltaV.length - 1, state.activeStage);
+    const mass = burn.flow ? massProperties(state).wetMass : 0;
+    // Record ignition TWR with the propellant and payload still attached at entry.
+    stageTwr[stage] ??= mass ? burn.thrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0;
     const mounts = attachedParts(state).filter(p => p.type === 'radial_decoupler' && p.stageIndex > state.actionIndex);
     const next = Math.min(...attachedParts(state).filter(p => p.stageIndex > state.actionIndex).map(p => p.stageIndex));
     const releasing = mounts.filter(m => m.stageIndex === next);
@@ -37,14 +43,13 @@ export function burnBudget(source, requested = Infinity) {
       fireNext(state);
       continue;
     }
-    const mass = massProperties(state).wetMass;
     const exhaust = burn.thrust / burn.flow;
     const dv = -exhaust * Math.log1p(-burn.flow * burn.duration / mass);
     if (available + dv >= requested) return { time: time - mass * Math.expm1(-(requested - available) / exhaust) / burn.flow };
-    deltaV[Math.min(deltaV.length - 1, state.activeStage)] += dv;
+    deltaV[stage] += dv;
     time += burn.duration;
     available += dv;
     burn.consume(burn.duration);
   }
-  return { time: Infinity, deltaV, totalDeltaV: available };
+  return { time: Infinity, deltaV, totalDeltaV: available, stageTwr: stageTwr.map(value => value ?? 0) };
 }

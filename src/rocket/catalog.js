@@ -25,12 +25,13 @@
 ].map(part => [part.id, part]));
 
 export const partGroups = [
-  ['Command Pods', ['pod-small', 'pod-heavy', 'orbital-pod']],
-  ['Fuel Tanks & Boosters', ['methalox-small', 'methalox-medium', 'methalox-large',
-    'kerolox-small', 'kerolox-medium', 'kerolox-large', 'srb']],
-  ['Recovery', ['shield', 'chutes', 'legs']],
+  ['Pods', ['pod-small', 'orbital-pod', 'pod-heavy']],
+  ['Tanks', ['kerolox-small', 'kerolox-medium', 'kerolox-large',
+    'methalox-small', 'methalox-medium', 'methalox-large']],
   ['Engines', ['sea-level', 'booster-cluster', 'vacuum', 'trainer', 'lander-engine']],
-  ['Decouplers & Fairings', ['decoupler', 'fairing']],
+  ['Boosters & Radial', ['radial_decoupler', 'srb']],
+  ['Structural', ['decoupler', 'fairing']],
+  ['Aero & Recovery', ['shield', 'chutes', 'fin', 'legs']],
 ];
 
 

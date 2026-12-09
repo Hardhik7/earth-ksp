@@ -23,8 +23,9 @@ export function engineering(vehicle = stages) {
   const state = budgetState(normalizeVehicle(vehicle));
   const mass = state.wetMass;
   const liftoffThrust = poweredSegment(state, 1, Infinity, true).thrust;
-  const { deltaV, totalDeltaV } = burnBudget(state);
-  return { mass, twr: mass ? liftoffThrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0, deltaV, totalDeltaV };
+  const { deltaV, totalDeltaV, stageTwr } = burnBudget(state);
+  return { mass, comY: state.comY, twr: mass ? liftoffThrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0,
+    deltaV, totalDeltaV, stageTwr };
 }
 
 export function stackHeight(vehicle) {
