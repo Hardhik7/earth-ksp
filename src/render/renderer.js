@@ -133,7 +133,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       thrust: (snapshot.liquidThrust ?? 0) + (snapshot.solidThrust ?? 0),
       altitude: snapshot.telemetry?.altitude ?? light.posAlt,
       vehicleHeight: height,
-      mapActive,
+      cameraAltitude: light.altitude,
+      mapActive: Boolean(map?.active || mapActive),
     });
     moon(cameraPosition, origin, map.moon, {
       vehicleHeight: height,

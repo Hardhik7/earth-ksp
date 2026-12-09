@@ -3,6 +3,7 @@ import { earthAngle, rotateEarth } from '../physics/earthFrame.js';
 import { PAD_ANCHOR, PAD_HEIGHT } from '../physics/state.js';
 import { add, dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
 import { DEFAULT_SUN_DIRECTION, smoothstep } from './atmosphereMath.js';
+import { createLaunchComplex } from './launchComplex.js';
 import {
   buildLaunchpadModel, HINGE_TO_CENTER, OPEN_YAW, REST_YAW,
 } from './launchpadMesh.js';
@@ -48,6 +49,8 @@ function rocketRadiusAt(vehicle, localHeight, fallback = 2.6) {
 
 export function createLaunchpad() {
   const { group, mats, arms } = buildLaunchpadModel();
+  const complex = createLaunchComplex();
+  group.add(complex.group);
 
   const makeSpot = (x, y, z, tx, ty, tz, color, angle) => {
     const spot = new SpotLight(color, 0, 150, angle, 0.85, 1.0);
@@ -91,6 +94,7 @@ export function createLaunchpad() {
     const landed = flight?.landed ?? true;
     const dominantBody = flight?.dominantBody ?? 'earth';
     const altitude = flight?.altitude ?? Math.max(0, length(origin) - length(PAD_ANCHOR));
+    group.visible = !flight?.mapActive && Math.max(altitude, flight?.cameraAltitude ?? 0) <= 35_000;
 
     if (prevTime === null || time < prevTime || (time === 0 && landed && thrust === 0)) {
       reset();
@@ -123,6 +127,7 @@ export function createLaunchpad() {
     for (const light of [...floodSpots, towerLight]) light.visible = light.intensity > 0.05;
     mats.lampLens.emissiveIntensity = 1.6 * floodScale;
     mats.beacon.emissiveIntensity = (0.35 + 1.45 * nightFactor) * (0.72 + 0.28 * Math.sin(time * 2.6));
+    if (group.visible) complex.update(nightFactor);
 
     const plume = computePlumeLightParams({ thrust, altitude, time, burnAge: retractElapsed });
     lastPlume = plume.intensity;
@@ -143,6 +148,7 @@ export function createLaunchpad() {
   function dispose() {
     group.traverse(item => item.geometry?.dispose());
     for (const mat of Object.values(mats)) mat.dispose();
+    complex.dispose();
     group.removeFromParent();
     plumeLight.removeFromParent();
   }
