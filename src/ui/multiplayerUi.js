@@ -25,10 +25,12 @@ export function createMultiplayerUi(mp, getSimulation, register) {
     <label>Callsign<input name="pilot" maxlength="24" value="Pilot"></label>
     <label>Transport<select name="mode"><option value="online">Online (WebRTC)</option>
       <option value="local">Local Tabs</option></select></label>
+    <label>Room Mode<select name="roomMode"><option value="subspace">Subspace (Default)</option>
+      <option value="hardcore">Hardcore (Shared Clock)</option></select></label>
     <label>Room code<input name="code" placeholder="ORBIT-4821" maxlength="24" autocapitalize="characters"></label>
     <div class="mp-actions"><button data-do="create">Create Room</button><button data-do="join">Join Room</button>
       <button data-do="copy" hidden>Copy Invite Link</button><button data-do="leave" hidden>Disconnect</button></div>
-    <output role="status"></output><output class="mp-relay" hidden></output><div class="mp-roster"></div>`;
+    <small class="shared-clock" hidden>Shared Clock</small><output role="status"></output><output class="mp-relay" hidden></output><div class="mp-roster"></div>`;
   document.querySelector('.flight-rail').prepend(panel);
   const field = name => panel.querySelector('[name='+name+']');
   const button = action => panel.querySelector('[data-do='+action+']');
@@ -41,6 +43,7 @@ export function createMultiplayerUi(mp, getSimulation, register) {
   const url = new URL(location.href);
   field('code').value = url.searchParams.get('room') || '';
   if (url.searchParams.get('transport') === 'local') field('mode').value = 'local';
+  if (url.searchParams.get('mode') === 'hardcore') field('roomMode').value = 'hardcore';
   field('pilot').oninput = () => mp.setCallsign(field('pilot').value);
   const toggle = register('mp', open => {
     panel.hidden = !open;
@@ -49,7 +52,7 @@ export function createMultiplayerUi(mp, getSimulation, register) {
   });
   pill.onclick = () => toggle(panel.hidden);
   function controls() {
-    field('mode').disabled = field('code').disabled = busy || mp.connected;
+    field('roomMode').disabled = field('mode').disabled = field('code').disabled = busy || mp.connected;
     for (const key of ['create','join']) {
       button(key).hidden = mp.connected;
       button(key).disabled = busy;
@@ -70,7 +73,11 @@ export function createMultiplayerUi(mp, getSimulation, register) {
       field('code').value = code;
       const mode = field('mode').value;
       status.textContent = mode === 'online' ? 'Connecting to online room…' : 'Opening room…';
-      mp.connect(await openTransport(mode, code));
+      const transport = await openTransport(mode, code);
+      const simulation = getSimulation();
+      const snapshot = simulation?.snapshot();
+      mp.connect(transport, {mode:field('roomMode').value, create, time:snapshot?.time ?? 0,
+        snapshot:document.getElementById('vab').hidden ? snapshot : null, limit:simulation?.warpLimit()});
       status.textContent = mp.error || 'Room ' + code;
       mp.error = '';
     } catch (e) { status.textContent = e.message; }
@@ -91,6 +98,8 @@ export function createMultiplayerUi(mp, getSimulation, register) {
     const invite = new URL(location.href);
     invite.searchParams.set('room', field('code').value);
     invite.searchParams.set('transport', field('mode').value);
+    if (mp.room) invite.searchParams.set('mode', 'hardcore');
+    else invite.searchParams.delete('mode');
     try { await navigator.clipboard.writeText(invite.href); status.textContent = 'Invite link copied'; }
     catch { status.textContent = invite.href; }
   };
@@ -111,13 +120,15 @@ export function createMultiplayerUi(mp, getSimulation, register) {
     lastPaint = now;
     setProperty(pill, 'textContent', mp.connected ? 'MP · ' + mp.count : 'MP');
     if (panel.hidden) return;
+    panel.querySelector('.shared-clock').hidden = !mp.room;
+    if (mp.connected) field('roomMode').value = mp.roomMode;
     if (mp.error) { setProperty(status, 'textContent', mp.error); mp.error = ''; }
     const live = new Set(peers.map(p => p.peerId));
     for (const [id, entry] of rows) if (!live.has(id)) { entry.row.remove(); rows.delete(id); }
     for (const p of peers) {
       const {name, detail, sync, target} = rowFor(p.peerId);
       setProperty(name, 'textContent', p.callsign || 'Pilot');
-      setProperty(sync, 'hidden', p.idle || p.offset <= 2.5);
+      setProperty(sync, 'hidden', !!mp.room || p.idle || p.offset <= 2.5);
       setProperty(target, 'hidden', !p.synced || p.crashed);
       setProperty(target, 'textContent', mp.targetId === p.peerId ? 'Untarget' : 'Target');
       if (p.idle) { setProperty(detail, 'textContent', 'Awaiting flight'); continue; }

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createMultiplayer } from '../src/net/multiplayer.js';
 import { blueprint, decodeState, encodeState, revision, validParts } from '../src/net/protocol.js';
 import { synced, interpolate, syncForward } from '../src/net/subspace.js';
-import { normalizeRoom, openTransport } from '../src/net/transport.js';
+import { network } from './memoryTransport.js';
+import { openTransport } from '../src/net/transport.js';
 import { createSimulation } from '../src/physics/simulation.js';
 import { presets } from '../src/rocket/builder.js';
 import { compileCraft } from '../src/rocket/assembly.js';
@@ -113,29 +114,7 @@ test('online rooms retain default STUN when the TURN response times out', async 
   assert.equal(transport.turnServerCount, 0);
 });
 
-function network() {
-  const rooms = new Map(), queue = [], sent = [];
-  function transport(code, id) {
-    code = normalizeRoom(code);
-    if (!rooms.has(code)) rooms.set(code, new Map());
-    const room = rooms.get(code);
-    return {
-      id,
-      start(handler) {
-        for (const [peer,h] of room) { h.join(id); handler.join(peer); }
-        room.set(id, handler);
-      },
-      send(data, target) {
-        sent.push({data, target, id});
-        queue.push(() => {
-          for (const [peer,h] of room) if (peer !== id && (!target || peer === target)) h.message(structuredClone(data), id);
-        });
-      },
-      close() { room.delete(id); for (const h of room.values()) h.leave(id); },
-    };
-  }
-  return {transport, sent, flush() { while (queue.length) queue.shift()(); }};
-}
+
 const newSim = () => createSimulation(false, compileCraft(presets[1].craft));
 const craftPackets = net => net.sent.filter(({data}) => data.parts);
 

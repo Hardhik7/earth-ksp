@@ -1,38 +1,48 @@
 import { blueprint, decodeState, encodeState, revision, validParts } from './protocol.js';
 import { interpolate, peerInSubspace, PEER_TIMEOUT_MS, syncForward } from './subspace.js';
+import { createRoom } from './hardcore.js';
+import { flightPresence } from './roomPads.js';
 
 export function createMultiplayer(clock = () => performance.now()) {
   let wire, last, craft, packet, lastSent = -Infinity, targetId;
+  let room;
   let callsign = 'Pilot';
   const peers = new Map();
   const api = {
+    get room() { return room?.roomMode === 'hardcore' ? room : null; },
+    get roomMode() { return room?.roomMode ?? 'subspace'; },
     get connected() { return !!wire; },
     get turnServerCount() { return wire?.turnServerCount; },
     get count() { return peers.size; },
     get targetId() { return targetId; },
     error: '',
     setCallsign(name) { callsign = name.trim().slice(0, 24) || 'Pilot'; },
-    connect(transport) {
+    connect(transport, {mode = 'subspace', create = true, time = 0, snapshot, limit} = {}) {
       api.disconnect();
       wire = transport;
       api.error = '';
+      room = createRoom({self:wire.id, members:() => [...peers.keys()], send, now:clock,
+        callsign:() => callsign, mode, create, time});
       const active = () => wire === transport;
       wire.start({
         join(id) {
           if (!active()) return;
           if (!peers.has(id)) peers.set(id, {});
+          room.join(id);
           if (craft) send(craft, id);
           if (packet) send(packet, id);
         },
         leave(id) {
           if (!active()) return;
           peers.delete(id);
+          room.leave(id);
           if (targetId === id) targetId = null;
         },
         message(data, id) {
           if (!active()) return;
           const peer = peers.get(id);
           if (!peer) return;
+          if (data?.room) { room.receive(data, id); return; }
           if (data?.idle === true) {
             peers.set(id, {});
             if (targetId === id) targetId = null;
@@ -54,18 +64,20 @@ export function createMultiplayer(clock = () => performance.now()) {
         },
         error(message) { if (active()) api.error = message; },
       });
+      if (api.room && snapshot) room.announce(flightPresence(snapshot, callsign, limit));
     },
     disconnect() {
       const old = wire;
-      wire = null;
+      wire = room = null;
       old?.close();
       peers.clear();
       targetId = null;
       reset();
     },
-    idle() { if (wire) send({idle:true}); reset(); },
-    update(s, warp, now) {
+    idle() { api.room?.idle(); if (wire) send({idle:true}); reset(); },
+    update(s, warp, now, limit = Infinity) {
       if (!wire) return;
+      api.room?.announce(flightPresence(s, callsign, limit));
       const changed = last?.vehicle !== s.vehicle || last.activeStage !== s.activeStage || last.actionIndex !== s.actionIndex;
       if (!changed && now - lastSent < 1000 / 15 - 0.01) return;
       if (changed) {
@@ -75,7 +87,7 @@ export function createMultiplayer(clock = () => performance.now()) {
       }
       last = s;
       lastSent = now;
-      packet = encodeState(s, wire.id, callsign, craft.revision, warp);
+      packet = encodeState(s, wire.id, callsign, craft.revision, warp, room.roomMode);
       send(packet);
     },
     roster(time) {
@@ -90,7 +102,7 @@ export function createMultiplayer(clock = () => performance.now()) {
         }
         const state = peer.state;
         if (!state) { rows.push({peerId:id, idle:true}); continue; }
-        const live = peerInSubspace(time, state, ageMs);
+        const live = !!api.room || peerInSubspace(time, state, ageMs);
         if ((!live || state.crashed) && targetId === id) targetId = null;
         let sample = state;
         if (live) {
@@ -107,9 +119,10 @@ export function createMultiplayer(clock = () => performance.now()) {
     target(id, time) {
       const peer = peers.get(id);
       targetId = targetId !== id && peer?.state && !peer.state.crashed &&
-        peerInSubspace(time, peer.state, clock() - peer.receivedAt) ? id : null;
+        (api.room || peerInSubspace(time, peer.state, clock() - peer.receivedAt)) ? id : null;
     },
     sync(id, simulation) {
+      if (api.room) return 'Shared Clock is active.';
       const peer = peers.get(id);
       return peer?.state && clock() - peer.receivedAt < PEER_TIMEOUT_MS
         ? syncForward(simulation, peer.state.simTime) : 'Peer has left flight.';
@@ -118,7 +131,7 @@ export function createMultiplayer(clock = () => performance.now()) {
   function reset() { last = craft = packet = null; lastSent = -Infinity; }
   function send(data, id) {
     const transport = wire;
-    Promise.resolve(transport.send(data, id)).catch(error => {
+    Promise.resolve(transport.send?.(data, id)).catch(error => {
       if (wire === transport) api.error = error.message;
     });
   }

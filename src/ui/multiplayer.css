@@ -17,6 +17,14 @@
 .mp-roster strong { overflow-wrap: anywhere; }
 .mp-tag { position: absolute; pointer-events: none; transform: translate(-50%,calc(-100% - 16px));
   padding: 2px 5px; border-radius: 3px; background: #07151bd9; font: 600 11px system-ui; white-space: nowrap; }
+.warp-vote { pointer-events: auto; flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px;
+  align-items: center; width: 100%; padding: 6px; border: 1px solid #56786e; border-radius: 6px;
+  background: #102129f5; color: #cdf6e5; font: 11px system-ui; }
+.warp-vote[hidden], .warp-vote button[hidden] { display: none; }
+.warp-vote output { overflow-wrap: anywhere; flex: 1 1 95px; }
+.warp-vote button { font: inherit; padding: 4px; }
+.vab-launch .warp-vote { width: auto; max-width: 24em; }
+.shared-clock { color: var(--mint); }
 .mp-tag.map { transform: translate(5px,-50%); }
 .mp-tag.map::before { content: ''; position: absolute; top: 50%; left: -5px; width: 6px; height: 6px;
   transform: translate(-50%,-50%); border-radius: 50%; background: currentColor; }

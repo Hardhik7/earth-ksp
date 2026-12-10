@@ -31,12 +31,12 @@ export function validParts(parts) {
     && (!p.fuelType || ['methalox', 'kerolox'].includes(p.fuelType)));
 }
 
-export function encodeState(s, peerId, callsign, craftRevision, warpRate) {
+export function encodeState(s, peerId, callsign, craftRevision, warpRate, roomMode) {
   const numbers = [s.time, ...axes(s.position), ...axes(s.velocity), ...axes(s.attitude), s.attitude.w,
     s.throttle, warpRate, s.comY];
   const flags = Number(s.landed) | Number(s.crashed) << 1 | Number(s.legsDeployed) << 2;
   const meta = encoder.encode(JSON.stringify([peerId, callsign, s.dominantBody, flags, craftRevision,
-    s.engines.map(e => e.part.key), getLaunchSite(s.selectedLaunchSiteId).id]));
+    s.engines.map(e => e.part.key), getLaunchSite(s.selectedLaunchSiteId).id, ...(roomMode ? [roomMode] : [])]));
   const packet = new Uint8Array(113 + meta.length);
   packet[0] = 1;
   const view = new DataView(packet.buffer);
@@ -51,11 +51,11 @@ export function decodeState(packet, sender) {
   const n = Array.from({length: 14}, (_, i) => view.getFloat64(1 + i * 8, true));
   if (!n.every(Number.isFinite) || n[0] < 0 || n[11] < 0 || n[11] > 1 || n[12] < 0) return;
   try {
-    const [peerId, callsign, soi, flags, craftRevision, activeEngines, launchSiteId = DEFAULT_LAUNCH_SITE_ID] =
+    const [peerId, callsign, soi, flags, craftRevision, activeEngines, launchSiteId = DEFAULT_LAUNCH_SITE_ID, roomMode = 'subspace'] =
       JSON.parse(decoder.decode(packet.subarray(113)));
     if (peerId !== sender || !shortText(callsign) || !shortText(craftRevision) || !['earth','moon'].includes(soi)
-      || !Array.isArray(activeEngines) || !activeEngines.every(shortText) || !isLaunchSiteId(launchSiteId)) return;
-    return {peerId, callsign, soi, craftRevision, activeEngines, launchSiteId, landed: !!(flags & 1), crashed: !!(flags & 2),
+      || !['subspace', 'hardcore'].includes(roomMode) || !Array.isArray(activeEngines) || !activeEngines.every(shortText) || !isLaunchSiteId(launchSiteId)) return;
+    return {peerId, callsign, soi, roomMode, craftRevision, activeEngines, launchSiteId, landed: !!(flags & 1), crashed: !!(flags & 2),
       legsDeployed: !!(flags & 4), simTime: n[0], position: xyz(n, 1), velocity: xyz(n, 4),
       attitude: {...xyz(n, 7), w: n[10]}, throttle: n[11], warpRate: n[12], comY: n[13]};
   } catch { return; }

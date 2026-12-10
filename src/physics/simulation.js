@@ -288,6 +288,7 @@ export function simulateFlight(initialState) {
   }
 
   return { applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
+    get time() { return state.time; },
     get warpInterrupted() { return warpInterrupted; },
     get burnWarpArmed() { return burnWarpStop !== null; },
     cancelBurnWarp() { burnWarpStop = null; },

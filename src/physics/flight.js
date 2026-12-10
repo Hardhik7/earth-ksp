@@ -14,9 +14,13 @@ import { canopyArea, inflationAfter, packStageIndex, updateChute, recordFlight, 
 import { add, dot, length, rotate, rotateLocal, scale, unit } from './vectors.js';
 
 export function followGround(body, dt) {
-  body.position = rotateEarth(body.position, spinRate(body.dominantBody) * dt);
+  rotateGround(body, spinRate(body.dominantBody) * dt);
+}
+
+export function rotateGround(body, rotation) {
+  body.position = rotateEarth(body.position, rotation);
   body.velocity = groundVelocity(body.position, body.dominantBody);
-  const angle = spinRate(body.dominantBody) * dt / 2;
+  const angle = rotation / 2;
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   const { x, y, z, w } = body.attitude;

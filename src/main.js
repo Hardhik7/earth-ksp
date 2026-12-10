@@ -5,7 +5,7 @@ import { compileStack, presets } from './rocket/builder.js';
 import { createRecoveryHud } from './ui/recoveryHud.js';
 import './ui/recovery.css';
 import { stackHeight } from './rocket/vehicle.js';
-import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './physics/constants.js';
+import { PHYSICS_STEP } from './physics/constants.js';
 import { createSimulation } from './physics/simulation.js';
 import { createRenderer } from './render/renderer.js';
 import { createHangar } from './render/hangar.js';
@@ -19,18 +19,17 @@ import { createManeuverEditor } from './ui/maneuverEditor.js';
 import { createNavball } from './ui/navball.js';
 import { createOrbitMap } from './ui/orbitMap.js';
 import { createEngineAudio } from './audio/engineAudio.js';
-import {
-  advanceSimTime, applyTeleport, buildCameraTeleport, buildCustomTeleport, buildPresetState, DEFAULT_CHEATS,
-} from './dev/godMode.js';
-import { createGodModeUi } from './dev/godModeUi.js';
+import { applyTeleport, DEFAULT_CHEATS } from './dev/godMode.js';
+import { bindGodUi } from './dev/flightGodUi.js';
+import { alignFlight, flyFrame, relocateOnPad } from './flightStep.js';
+import { createWarpVoteUi, avoidOccupiedPad } from './ui/warpVoteUi.js';
+import { WARP_RATES as warpRates } from './net/hardcore.js';
 import { startFlightLoop } from './flightLoop.js';
 import { MOBILE_LAYOUT } from './render/graphicsSettings.js';
 import { createMobileLauncher } from './ui/mobileLauncher.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { createRightDrawers } from './ui/rightDrawers.js';
 import './ui/flight.css';
-
-const warpRates = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000];
 
 function start() {
   const viewport = document.getElementById('viewport');
@@ -83,9 +82,19 @@ function start() {
     setFlightHudHidden(flight, hudHidden);
   }
 
+  function onPad(callback) {
+    const pad = launchSites.value;
+    if (multiplayer.room) multiplayer.room.spawn(pad, () => { launchSites.selectPad(pad); callback(); });
+    else callback();
+  }
   function setStart(nextOrbit) {
+    if (!nextOrbit) return onPad(() => startVehicle(false));
+    startVehicle(nextOrbit);
+  }
+  function startVehicle(nextOrbit) {
     staging.clearHover();
-    multiplayer.idle();
+    if (!multiplayer.room) multiplayer.idle();
+    else if (multiplayer.room.warpRate > 1 || multiplayer.room.activeVote) multiplayer.room.stop();
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
@@ -95,6 +104,7 @@ function start() {
       state.stageLocked = stageLocked;
       state.manualStaging = true;
     });
+    if (multiplayer.room) alignFlight(simulation, multiplayer.room.clockTime);
     focusIndex = 0;
     mapView = false;
     warp = achieved = 1;
@@ -137,6 +147,11 @@ function start() {
     changeWarp: direction => {
       simulation.cancelBurnWarp();
       const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
+      if (multiplayer.room) {
+        if (direction < 0 && multiplayer.count) multiplayer.room.stop();
+        else multiplayer.room.propose(multiplayer.count ? warpRates[index] : Math.min(warpRates[index], simulation.warpLimit()));
+        return;
+      }
       warp = Math.min(warpRates[index], simulation.warpLimit());
     },
   };
@@ -148,6 +163,7 @@ function start() {
   const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
   function doTeleport(patch, resetCam = true) {
     if (!simulation) return;
+    if (multiplayer.room) multiplayer.room.stop();
     simulation.mutateState(state => applyTeleport(state, patch));
     warp = achieved = 1;
     backlog = 0;
@@ -160,39 +176,25 @@ function start() {
     }
   }
   const rail = flight.querySelector('.flight-rail');
-  const godUi = createGodModeUi(rail, {
-    onPreset: id => {
-      const snapshot = simulation.snapshot();
-      doTeleport(buildPresetState(id, snapshot.time, undefined, snapshot.selectedLaunchSiteId));
-    },
-    onCustomTeleport: opts => doTeleport(buildCustomTeleport(opts, simulation.snapshot().time)),
-    onCheatChange: (key, value) => {
-      cheats[key] = value;
-      simulation?.mutateState(state => {
-        state.cheats = { ...cheats };
-        if (key === 'infiniteFuel' && value) {
-          const i = state.activeStage;
-          if (state.vehicle[i]?.tank?.capacity > 0 && state.fuel[i] <= 0) state.fuel[i] = state.vehicle[i].tank.capacity;
-        }
-      });
-    },
-    onAdvanceTime: dt => simulation?.mutateState(state => advanceSimTime(state, dt)),
-    onToggleFreeCam: () => actions.toggleFreeCam(),
-    onTeleportToCamera: () => {
-      if (!renderer?.isFreeCamActive?.()) return;
-      doTeleport(buildCameraTeleport(renderer.getFreeCamPosition(), simulation.snapshot().time), false);
-    },
-  }, drawers);
+  const godUi = bindGodUi(rail, () => simulation, doTeleport, cheats, actions, () => renderer, drawers, multiplayer);
   function command(input) {
     const armed = simulation.burnWarpArmed;
+    if (input.throttle > 0 && (multiplayer.room?.warpRate > 1 || multiplayer.room?.activeVote)) multiplayer.room.stop();
     simulation.applyCommands(input);
-    if (armed && !simulation.burnWarpArmed) warp = 1;
+    if (armed && !simulation.burnWarpArmed) {
+      multiplayer.room?.stop();
+      warp = 1;
+    }
   }
   const maneuverHud = createManeuverEditor(command, () => {
     if (simulation.burnWarpArmed) {
       simulation.cancelBurnWarp();
+      multiplayer.room?.stop();
       warp = 1;
-    } else if (simulation.armBurnWarp()) warp = warpRates.at(-1);
+    } else if (simulation.armBurnWarp()) {
+      if (multiplayer.room) multiplayer.room.propose(warpRates.at(-1));
+      else warp = warpRates.at(-1);
+    }
   });
   function openFlight(nextOrbit) {
     staging.clearHover();
@@ -203,12 +205,11 @@ function start() {
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
     }, actions.inBuilder);
-    setStart(nextOrbit);
+    startVehicle(nextOrbit);
     flight.focus({ preventScroll: true });
   }
   builder = createBuilder(vab, createHangar, built => {
-    vehicle = built;
-    openFlight(false);
+    onPad(() => { vehicle = built; openFlight(false); });
   }, staging.update);
   const launchSites = bindLaunchSiteSelectors(document.getElementById('flight-launch-site'), vab.querySelector('.launch-site-select'));
   vab.append(stageRoot);
@@ -229,43 +230,29 @@ function start() {
   }
   document.getElementById('open-vab').addEventListener('click', openVab);
   const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
+  const voteUi = createWarpVoteUi(multiplayer, launchSites, vab);
+  let previousRoom, previousGeneration;
   if (orbitStart) openFlight(orbitStart);
   function tick(now) {
-    if (!vab.hidden) return;
+    const room = multiplayer.room;
+    room?.tick();
+    voteUi();
+    if (!vab.hidden) { room?.idle(); return; }
     const elapsed = previous !== null ? (now - previous) / 1000 : 0;
     backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
     command(commands);
-    if (simulation.burnWarpArmed && simulation.warpLimit(axes) !== Infinity) {
-      simulation.cancelBurnWarp();
-      warp = 1;
-    }
-    warp = Math.min(warp, simulation.warpLimit(axes));
-    if (warp > 1 && warp <= RAILS_WARP_THRESHOLD && simulation.approachingEvent()) warp = 1;
-    const deadline = performance.now() + 7;
-    let simulated = 0;
-    while (performance.now() < deadline) {
-      if (warp > RAILS_WARP_THRESHOLD) {
-        if (backlog < PHYSICS_STEP) break;
-        const armed = simulation.burnWarpArmed;
-        const duration = simulation.advanceRails(PHYSICS_STEP * warp, axes);
-        simulated += duration;
-        backlog -= duration / warp;
-        if (simulation.warpInterrupted || (armed && !simulation.burnWarpArmed)) warp = 1;
-        else if (duration < PHYSICS_STEP * warp - 1e-8) warp = RAILS_WARP_THRESHOLD;
-        warp = Math.min(warp, simulation.warpLimit(axes));
-      } else {
-        const cost = PHYSICS_STEP / warp;
-        if (backlog < cost) break;
-        simulation.step(axes);
-        simulated += PHYSICS_STEP;
-        backlog -= cost;
-      }
-    }
+    const frame = flyFrame(simulation, axes, warp, backlog, room, elapsed, room && (previousRoom !== room || previousGeneration !== room.syncGeneration));
+    if (room && warp > 1 && room.warpRate === 1) simulation.cancelBurnWarp();
+    previousRoom = room;
+    previousGeneration = room?.syncGeneration;
+    ({warp, backlog} = frame);
+    const {simulated} = frame;
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
-    multiplayer.update(snapshot, warp, now);
+    multiplayer.update(snapshot, warp, now, simulation.warpLimit());
+    if (room?.localPad) avoidOccupiedPad(room, snapshot, id => { launchSites.selectPad(id); relocateOnPad(simulation, id); }, openVab);
     if (document.hidden) return;
     const peers = multiplayer.roster(snapshot.time);
     multiplayerUi(peers, now);
