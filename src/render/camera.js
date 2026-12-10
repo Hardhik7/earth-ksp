@@ -81,11 +81,24 @@ export function createCamera(canvas, isBlocked = () => false) {
   let mapActive = false, hasFlightDir = false, flightModeChanged = false;
   let shakeLevel = 0, shakeHighFreq = 0, shakePhase = 0;
 
-  function reset(orbit, height = 71) {
+  function reset(orbit, height = 71, aim = null) {
     flight.mode = 'horizon';
     flight.azimuth = orbit ? DEFAULT_MAP_AZIMUTH : 0.95 - Math.PI;
     flight.elevation = orbit ? DEFAULT_MAP_ELEVATION : 0.14;
     flight.distance = Math.max(16, height * (orbit ? 1.77 : 1.94));
+    if (orbit === 'rendezvous') {
+      flight.azimuth = Math.PI - 0.18;
+      flight.elevation = 0.12;
+      flight.distance = Math.max(16, Math.min(36, height * 1.45));
+      if (aim?.radial && aim?.target) {
+        radial.set(aim.radial.x, aim.radial.y, aim.radial.z).normalize();
+        buildOrbitBasis(radial, basisRight, basisForward, basisUp);
+        const rx = -aim.target.x, ry = -aim.target.y, rz = -aim.target.z;
+        const rDot = rx * basisRight.x + ry * basisRight.y + rz * basisRight.z;
+        const fDot = rx * basisForward.x + ry * basisForward.y + rz * basisForward.z;
+        if (rDot * rDot + fDot * fDot > 1e-12) flight.azimuth = Math.atan2(fDot, rDot) - 0.18;
+      }
+    }
     mapState.azimuth = DEFAULT_MAP_AZIMUTH;
     mapState.elevation = DEFAULT_MAP_ELEVATION;
     mapState.zoomByFocus = { Rocket: 1, Earth: 1, Moon: 1 };

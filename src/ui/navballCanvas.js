@@ -95,7 +95,10 @@ export function drawMarker(ctx, vector, sign, basis, center, radius, maneuver = 
   if (rear) ctx.globalAlpha = 0.56;
   const trace = () => {
     ctx.beginPath();
-    if (maneuver) {
+    if (maneuver === 'target') {
+      ctx.rect(-5,-5,10,10);
+      if (sign < 0) { ctx.moveTo(-5,-5); ctx.lineTo(5,5); ctx.moveTo(-5,5); ctx.lineTo(5,-5); }
+    } else if (maneuver) {
       ctx.moveTo(0, -9); ctx.lineTo(8.5, 0); ctx.lineTo(0, 9); ctx.lineTo(-8.5, 0); ctx.closePath();
       ctx.moveTo(1.5, 0); ctx.arc(0, 0, 1.5, 0, 2 * Math.PI);
     } else {
@@ -118,7 +121,7 @@ export function drawMarker(ctx, vector, sign, basis, center, radius, maneuver = 
   ctx.lineWidth = maneuver ? 4.8 : 4.2;
   ctx.stroke();
   trace();
-  ctx.strokeStyle = maneuver ? '#40cbff' : '#b8ff38';
+  ctx.strokeStyle = maneuver === 'target' ? '#ff74df' : maneuver ? '#40cbff' : '#b8ff38';
   ctx.lineWidth = maneuver ? 2.5 : 2.1;
   ctx.stroke();
   ctx.restore();

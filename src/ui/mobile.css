@@ -73,21 +73,17 @@
   .telemetry .controls-grid { display: none; }
   .interface .flight-instruments {
     --bezel-width: clamp(115px, 33dvh, 130px);
-    bottom: var(--bottom); left: calc(var(--left) + 43px); max-width: none; width: var(--bezel-width);
-    flex-flow: column nowrap; align-items: flex-start; gap: 3px;
+    bottom: var(--bottom); left: calc(var(--left) + 43px); max-width: none; width: auto;
+    flex-flow: row nowrap; align-items: flex-end; gap: 5px;
   }
   .flight-instruments .navball { width: var(--bezel-width); }
-  #nav-mode, #nav-speed, #heading, .nav-hdg-label { font-size: 7px; }
-  #nav-ref-tag { font-size: 5px; }
-  .nav-readout { padding: 0 2px; }
-  .sas-controls {
-    width: 100%; display: flex; align-items: center; overflow-x: auto; gap: 3px;
-    scrollbar-width: none; pointer-events: auto; padding: 2px; border-radius: 12px;
-  }
-  .sas-controls button { min-height: 27px; border-radius: 10px; padding: 3px 5px; flex: none; }
-  .sas-controls [data-sas] { font-size: 0; }
-  .sas-controls [data-sas]::after { content: attr(data-sas); font-size: 10px; text-transform: capitalize; }
-  .sas-controls #sas { position: sticky; left: 0; background: #1a343c; }
+  #nav-mode, #nav-speed, #heading, .nav-hdg-label { font-size: 7.5px; }
+  #nav-ref-tag { font-size: 5.5px; }
+  .nav-readout { padding: 1px 5px; }
+  .sas-bar { padding: 2px; gap: 2px; }
+  .sas-bar .sas { min-height: 28px; padding: 3px 6px; font-size: 9.5px; gap: 4px; }
+  .sas-expand { min-height: 28px; padding: 3px 6px; }
+  .sas-grid button { min-height: 27px; padding: 3px 5px; }
   .sas-controls kbd { display: none; }
   .flight-rail {
     top: calc(var(--top) + 68px); bottom: calc(var(--bottom) + var(--stick-size) + 7px);

@@ -28,7 +28,7 @@ export function createNavball(canvas) {
   const refTag = document.getElementById('nav-ref-tag');
   const readoutBtn = document.getElementById('nav-readout');
 
-  return (snapshot, target) => {
+  return snapshot => {
     if (dpr !== graphics.pixelRatio) {
       dpr = graphics.pixelRatio;
       canvas.width = canvas.height = Math.round(SIZE * dpr);
@@ -41,12 +41,13 @@ export function createNavball(canvas) {
     const heading = (Math.atan2(dot(aim, east), dot(aim, north)) / RAD + 360) % 360;
     const { velocityMode, gForce = 0 } = snapshot.telemetry;
 
-    const referenceVelocity = target ? sub(snapshot.velocity, target.velocity) : snapshot.telemetry.referenceVelocity;
+    const referenceVelocity = snapshot.telemetry.referenceVelocity;
     setProperty(headingOutput, 'textContent', `${String(Math.round(heading) % 360).padStart(3, '0')}°`);
     setProperty(speedOutput, 'textContent', `${length(referenceVelocity).toFixed(1)} m/s`);
+    const target = velocityMode === 'target' && snapshot.target;
     if (target) {
-      const range = length(sub(snapshot.position, target.position));
-      setProperty(modeOutput, 'textContent', 'Target · ' + (range < 1000 ? range.toFixed(1) + ' m' : (range/1000).toFixed(1) + ' km'));
+      const range = snapshot.targetRelative.distance;
+      setProperty(modeOutput, 'textContent', 'TARGET · ' + (range < 1000 ? range.toFixed(1) + ' m' : (range / 1000).toFixed(1) + ' km'));
     } else setProperty(modeOutput, 'textContent', velocityMode === 'surface' ? 'Surface' : 'Orbit');
     if (refTag) setProperty(refTag, 'hidden', !!target || snapshot.velocityMode !== 'auto');
     if (readoutBtn) {
@@ -136,6 +137,10 @@ export function createNavball(canvas) {
     if (length(referenceVelocity) > 0.1) {
       drawMarker(ctx, referenceVelocity, -1, [right, top, forward], CENTER, RADIUS);
       drawMarker(ctx, referenceVelocity, 1, [right, top, forward], CENTER, RADIUS);
+    }
+    if (snapshot.targetRelative?.distance > 0.001) {
+      for (const sign of [-1, 1]) drawMarker(ctx, snapshot.targetRelative.position, sign,
+        [right, top, forward], CENTER, RADIUS, 'target');
     }
     if (snapshot.burn?.remaining > 1e-8) drawMarker(ctx, snapshot.maneuver.remaining, 1, [right, top, forward], CENTER, RADIUS, true);
     drawReticle(ctx, CENTER);

@@ -2,8 +2,14 @@ import { getLaunchSite } from '../physics/launchSites.js';
 import { setAttribute, setProperty } from './dom.js';
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const get = id => document.getElementById(id);
-const velocityOrder = ['auto', 'surface', 'orbit'];
+const defaultVelocityOrder = ['auto', 'surface', 'orbit'];
+const targetVelocityOrder = ['surface','orbit','target'];
 const cameraLabels = { horizon: 'Horizon', orbital: 'Orbital' };
+const sasModeLabels = {
+  stability: '◎ STB', prograde: '⊕ PRG', retrograde: '⊗ RET',
+  normal: '△ NRM', antinormal: '▽ ANM', radialIn: '⊙ RIN', radialOut: '⊘ ROT',
+  target: '⌖ TGT', antitarget: '✕ ATG', maneuver: '◇ MNV',
+};
 
 export function setFlightHudHidden(flight, hidden) {
   if (hidden && flight.contains(document.activeElement)) document.activeElement.blur?.();
@@ -15,6 +21,11 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   const pad = get('pad');
   const orbit = get('orbit');
   const sas = get('sas');
+  const sasState = get('sas-state');
+  const sasActiveMode = get('sas-active-mode');
+  const sasExpand = get('sas-expand');
+  const sasGrid = get('sas-grid');
+  const rendezvous = get('rendezvous');
   const status = get('flight-status');
   const site = get('site');
   const mobileSite = get('mobile-site');
@@ -28,12 +39,14 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   let toastFadeTimer = null;
   let toastHideTimer = null;
   const sasModes = [...document.querySelectorAll('[data-sas]')];
+  let velocityOrder = defaultVelocityOrder;
   let currentVelocityMode = 'auto';
 
   const clickables = [
     [pad, () => setStart(false)],
     [orbit, () => setStart(true)],
     [get('lunar-orbit'), () => setStart('lunar-orbit')],
+    ...(rendezvous ? [[rendezvous, () => setStart('rendezvous')]] : []),
     [get('map-focus'), cycleFocus],
     [get('leg-control'), toggleLegs],
     [sas, toggleSas],
@@ -52,6 +65,16 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     button.addEventListener('click', event => {
       if (event.detail > 0) button.blur();
       action();
+    });
+  }
+
+  if (sasExpand && sasGrid) {
+    sasExpand.addEventListener('click', event => {
+      if (event.detail > 0) sasExpand.blur();
+      const open = sasGrid.hidden;
+      sasGrid.hidden = !open;
+      sasExpand.setAttribute('aria-expanded', String(open));
+      sasExpand.textContent = open ? '▾' : '▴';
     });
   }
 
@@ -95,7 +118,8 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   }
 
   const update = (snapshot, { orbitStart, mapView, warp, achieved, muted = false }) => {
-    currentVelocityMode = snapshot.velocityMode;
+    velocityOrder = snapshot.target ? targetVelocityOrder : defaultVelocityOrder;
+    currentVelocityMode = snapshot.target && snapshot.velocityMode === 'auto' ? snapshot.telemetry.velocityMode : snapshot.velocityMode;
     const { altitude, surfaceSpeed, orbitalSpeed, pitch, dynamicPressure } = snapshot.telemetry;
     const kilometers = altitude >= 1000;
     put(outputs.altitude, kilometers ? (altitude / 1000).toFixed(1) : integer.format(altitude));
@@ -107,20 +131,31 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     put(outputs['max-q'], (snapshot.maxQ / 1000).toFixed(1));
     put(status, snapshot.mission.result ?? (snapshot.lunarTouchdown ? 'Landed' : snapshot.landed ? 'On pad' : 'In flight'));
     status.classList.toggle('impact', snapshot.crashed);
-    setProperty(sas.firstChild, 'nodeValue', snapshot.sas ? 'SAS on ' : 'SAS off ');
+    setProperty(sasState, 'textContent', snapshot.sas ? 'SAS ON' : 'SAS OFF');
+    setProperty(sasActiveMode, 'textContent', sasModeLabels[snapshot.sasMode] ?? '◎ STB');
     setAttribute(sas, 'aria-pressed', snapshot.sas);
     setAttribute(pad, 'aria-pressed', !orbitStart);
     setAttribute(orbit, 'aria-pressed', orbitStart === true);
     setAttribute(get('lunar-orbit'), 'aria-pressed', orbitStart === 'lunar-orbit');
+    if (rendezvous) setAttribute(rendezvous, 'aria-pressed', orbitStart === 'rendezvous');
     put(get('soi'), 'SOI: ' + snapshot.dominantBody.toUpperCase());
     const legs = get('leg-control');
     setProperty(legs, 'hidden', !snapshot.vehicle.some((stage, i) => i >= snapshot.activeStage && stage.legs));
     setAttribute(legs, 'aria-pressed', snapshot.legsDeployed);
     setProperty(legs.firstChild, 'nodeValue', snapshot.legsDeployed ? 'Retract legs ' : 'Deploy legs ');
     setAttribute(map, 'aria-pressed', mapView);
-    for (const button of sasModes) setAttribute(button, 'aria-pressed', snapshot.sas && button.dataset.sas === snapshot.sasMode);
+    const hasTarget = Boolean(snapshot.target);
+    const hasManeuver = Boolean(snapshot.maneuver && (snapshot.burn?.remaining ?? 0) >= 1e-8 && !snapshot.crashed);
+    for (const button of sasModes) {
+      const mode = button.dataset.sas;
+      setAttribute(button, 'aria-pressed', snapshot.sas && mode === snapshot.sasMode);
+      button.disabled = (mode === 'target' || mode === 'antitarget') ? !hasTarget
+        : mode === 'maneuver' ? !hasManeuver : false;
+    }
     const base = getLaunchSite(snapshot.selectedLaunchSiteId);
-    const location = orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km' : orbitStart ? 'Circular orbit start · 500 km'
+    const location = orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
+      : orbitStart === 'rendezvous' ? 'Rendezvous start · 500 km (30 m)'
+      : orbitStart ? 'Circular orbit start · 500 km'
       : `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;
     put(site, location);
     put(mobileSite, location);

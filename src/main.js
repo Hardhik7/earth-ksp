@@ -99,21 +99,23 @@ function start() {
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
     simulation = createSimulation(orbitStart, stack, launchSites.value);
+    simulation.targets.trackPeers(multiplayer.sampleTarget);
     simulation.mutateState(state => {
       state.cheats = { ...cheats };
       state.stageLocked = stageLocked;
       state.manualStaging = true;
     });
     if (multiplayer.room) alignFlight(simulation, multiplayer.room.clockTime);
-    focusIndex = 0;
-    mapView = false;
-    warp = achieved = 1;
-    backlog = 0;
-    previous = null;
-    controls.reset();
-    audio.reset();
-    const height = stackHeight(simulation.snapshot().vehicle);
-    renderer.resetCamera(orbitStart, nextOrbit === 'lunar-orbit' ? Math.max(16, height) : height);
+    if (nextOrbit === 'rendezvous') {
+      const peer = multiplayer.targetId ? multiplayer.sampleTarget(simulation.time, {}) : null;
+      simulation.setupRendezvous(peer && !peer.landed ? peer : null);
+    }
+    focusIndex = 0; mapView = false; warp = achieved = 1; backlog = 0; previous = null;
+    controls.reset(); audio.reset();
+    const snap = simulation.snapshot();
+    const height = stackHeight(snap.vehicle);
+    renderer.resetCamera(orbitStart, nextOrbit === 'lunar-orbit' ? Math.max(16, height) : height,
+      snap.targetRelative ? { radial: snap.relative.position, target: snap.targetRelative.position } : null);
     hud.hideCameraToast();
   }
 
@@ -159,6 +161,11 @@ function start() {
   const mobileHud = createMobileControls(media, controls, actions);
   const { toggleSas, setSas, setVelocityMode } = controls;
   const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
+  const stationButton = document.getElementById('station-toggle');
+  stationButton.onclick = () => {
+    if (multiplayer.targetId) multiplayer.target(multiplayer.targetId, simulation.time);
+    simulation.targets.toggleStation();
+  };
   const navball = createNavball(document.getElementById('attitude-ball'));
   const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
   function doTeleport(patch, resetCam = true) {
@@ -256,6 +263,9 @@ function start() {
     if (document.hidden) return;
     const peers = multiplayer.roster(snapshot.time);
     multiplayerUi(peers, now);
+    if (snapshot.station) peers.push(snapshot.station);
+    const stationLabel = snapshot.station ? 'Clear Station' : 'Spawn Target Station';
+    if (stationButton.textContent !== stationLabel) stationButton.textContent = stationLabel;
     mobileHud(snapshot, now);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
@@ -264,7 +274,7 @@ function start() {
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);
-    navball(snapshot, peers.find(p => p.peerId === multiplayer.targetId));
+    navball(snapshot);
     if (!hudHidden) staging.update(snapshot, true);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
     godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');

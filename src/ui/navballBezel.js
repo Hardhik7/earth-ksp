@@ -127,12 +127,10 @@ export function createNavballBezel(svg) {
   }
   stackedLabel(svg, [...'G FORCE'], 108.8, -25, 27);
 
-  // Top metallic LCD hood + small collapse-style bezel lug
+  // Top metallic LCD lug (the readout pill itself auto-sizes cleanly above the bezel)
   svg.append(
     el('path', { d: 'M167 5 L171 0 L189 0 L193 5 Z', fill: '#4c545b', stroke: '#1d2227', 'stroke-width': 1 }),
     el('polygon', { points: '177,1.8 183,1.8 180,4.5', fill: '#15191d' }),
-    el('rect', { x: 84, y: 4, width: 112, height: 34, rx: 6, fill: 'url(#nb-hood)', stroke: '#1d2227', 'stroke-width': 1.4 }),
-    el('rect', { x: 88, y: 7.5, width: 104, height: 27, rx: 3.5, fill: '#141a15', stroke: '#6c767e', 'stroke-width': 0.9 }),
   );
 
   // Bottom HDG bezel collar + rivets

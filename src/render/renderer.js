@@ -195,9 +195,9 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     project,
     clearPeers: () => remotes(noPeers),
     highlight: rocket.highlight,
-    resetCamera: (orbit, height) => {
+    resetCamera: (orbit, height, aim = null) => {
       freeCam.exit();
-      reset(orbit, height);
+      reset(orbit, height, aim);
       if (!orbit) earth.pad?.reset();
     },
     cycleCameraMode: cycleMode,

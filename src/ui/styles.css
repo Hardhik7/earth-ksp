@@ -73,7 +73,8 @@ button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   border-radius: 50%;
   background: var(--accent);
 }
-.top-actions { display: flex; align-items: center; gap: 6px; }
+.top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.top-actions > * { flex-shrink: 0; }
 .view-switch {
   display: flex;
   padding: 3px;

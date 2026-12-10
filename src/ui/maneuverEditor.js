@@ -74,7 +74,7 @@ export function createManeuverEditor(command, warpToBurn) {
     get('node-hint').hidden = !map.active || !map.orbit || snapshot.landed || snapshot.crashed;
     put('node-hint', node ? 'Click the orbit to move the node.' : 'Click the orbit to place a node.');
     if (node && editor.hidden) editor.open = true;
-    editor.hidden = burnHud.hidden = hold.hidden = !node;
+    editor.hidden = burnHud.hidden = !node;
     if (!node) return;
     axes.forEach(([axis], i) => {
       const value = node.axes[axis];

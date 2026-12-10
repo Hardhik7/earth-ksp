@@ -23,6 +23,7 @@
     <main id="flight-interface" class="interface" tabindex="-1" hidden>
       <div id="map-layer" class="map-layer" hidden>
         <span id="map-ship" title="Active rocket"></span>
+        <span id="ca-craft" class="ca-pin" hidden></span><span id="ca-target" class="ca-pin target" hidden></span>
         <span id="map-ap" class="map-pin"></span>
         <span id="map-moon" class="moon-label" hidden>Moon</span>
         <span id="map-encounter" class="encounter-pin" hidden>Moon encounter</span>
@@ -36,11 +37,13 @@
         </div>
         <div class="top-actions">
           <div class="view-switch" role="group" aria-label="Flight views">
+            <button type="button" id="station-toggle">Spawn Target Station</button>
             <button type="button" id="open-vab">VAB</button>
             <button type="button" id="pad" aria-pressed="true">Launchpad</button>
             <select id="flight-launch-site" class="launch-site-select" aria-label="Base for Launchpad reset"></select>
             <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
             <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
+            <button type="button" id="rendezvous" title="500 km orbit, 30 m from target" aria-pressed="false">Rendezvous</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
           </div>
           <button id="display-toggle" aria-expanded="false" aria-controls="display-panel" aria-label="Graphics &amp; Display" title="Graphics &amp; Display">⚙</button>
@@ -69,6 +72,7 @@
           <div><dt>Max Q</dt><dd><span id="max-q">0.0</span> <small>kPa</small></dd></div>
         </dl>
         <dl id="apsides" class="apsides" hidden>
+          <div id="ca-data" hidden></div>
           <div><dt title="Apoapsis">Ap</dt><dd id="apsis-ap">&mdash;</dd></div>
           <div><dt title="Periapsis">Pe</dt><dd id="apsis-pe">&mdash;</dd></div>
         </dl>
@@ -142,6 +146,7 @@
             <summary>Maneuver node</summary>
             <div class="node-body">
               <div class="node-step"><span>Step &middot; m/s</span><div role="group" aria-label="Velocity step">
+                <button data-step="0.1" aria-pressed="false">0.1</button>
                 <button data-step="1" aria-pressed="false">1</button>
                 <button data-step="10" aria-pressed="true">10</button>
                 <button data-step="100" aria-pressed="false">100</button>
@@ -171,13 +176,28 @@
             <output id="heading">090&deg;</output>
           </div>
         </div>
-        <div class="sas-controls panel" role="group" aria-label="SAS hold modes">
-          <button id="sas" class="sas" type="button" aria-pressed="true">SAS on <kbd>T</kbd></button>
-          <button data-sas="stability" type="button" aria-pressed="true">Stability</button>
-          <button data-sas="prograde" type="button" aria-pressed="false">Hold Prograde</button>
-          <button data-sas="retrograde" type="button" aria-pressed="false">Hold Retrograde</button>
-          <button data-sas="target" type="button" aria-pressed="false">Hold Target</button>
-          <button data-sas="maneuver" type="button" aria-pressed="false" hidden>Hold Maneuver</button>
+        <div class="sas-controls" role="group" aria-label="SAS hold modes">
+          <div id="sas-grid" class="sas-grid panel" hidden>
+            <button data-sas="stability" type="button" aria-pressed="true" title="Hold current attitude"><span class="sas-ico" aria-hidden="true">◎</span><span>Stability</span></button>
+            <button data-sas="prograde" type="button" aria-pressed="false" title="Hold prograde"><span class="sas-ico" aria-hidden="true">⊕</span><span>Prograde</span></button>
+            <button data-sas="retrograde" type="button" aria-pressed="false" title="Hold retrograde"><span class="sas-ico" aria-hidden="true">⊗</span><span>Retrograde</span></button>
+            <button data-sas="normal" type="button" aria-pressed="false" title="Hold orbit normal"><span class="sas-ico" aria-hidden="true">△</span><span>Normal</span></button>
+            <button data-sas="antinormal" type="button" aria-pressed="false" title="Hold anti-normal"><span class="sas-ico" aria-hidden="true">▽</span><span>Anti-Normal</span></button>
+            <button data-sas="radialIn" type="button" aria-pressed="false" title="Hold radial in"><span class="sas-ico" aria-hidden="true">⊙</span><span>Radial In</span></button>
+            <button data-sas="radialOut" type="button" aria-pressed="false" title="Hold radial out"><span class="sas-ico" aria-hidden="true">⊘</span><span>Radial Out</span></button>
+            <button data-sas="target" type="button" aria-pressed="false" title="Hold target"><span class="sas-ico" aria-hidden="true">⌖</span><span>Target</span></button>
+            <button data-sas="antitarget" type="button" aria-pressed="false" title="Hold anti-target"><span class="sas-ico" aria-hidden="true">✕</span><span>Anti-Target</span></button>
+            <button data-sas="maneuver" type="button" aria-pressed="false" title="Hold maneuver burn vector"><span class="sas-ico" aria-hidden="true">◇</span><span>Maneuver</span></button>
+          </div>
+          <div class="sas-bar panel">
+            <button id="sas" class="sas" type="button" aria-pressed="true" title="Toggle SAS (T)">
+              <span class="sas-dot" aria-hidden="true"></span>
+              <span id="sas-state">SAS ON</span>
+              <span id="sas-active-mode" class="sas-mode-badge">◎ STB</span>
+              <kbd>T</kbd>
+            </button>
+            <button id="sas-expand" class="sas-expand" type="button" aria-expanded="false" aria-controls="sas-grid" title="Toggle SAS direction grid">▴</button>
+          </div>
         </div>
         <section id="burn-hud" class="panel" aria-label="Planned burn" hidden>
           <div class="burn-heading">Remaining &Delta;v <output id="burn-remaining"></output></div>

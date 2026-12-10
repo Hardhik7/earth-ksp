@@ -7,12 +7,54 @@ import { altitudeOf } from './state.js';
 import { add, cross, dot, length, rotate, scale, sub, unit, vec } from './vectors.js';
 
 export const thrustAxis = Object.freeze(vec(0, 1, 0));
-export const velocityModeOf = state => state.velocityMode === 'auto'
-  ? (altitudeOf(state.position, state.dominantBody) > ORBIT_VELOCITY_ALTITUDE ? 'orbit' : 'surface') : state.velocityMode;
-export const referenceVelocity = state => velocityModeOf(state) === 'orbit' ? state.velocity : surfaceVelocity(state);
+export function velocityModeOf(state) {
+  if (state.velocityMode !== 'auto') return state.velocityMode;
+  if (state.targetRelative?.distance < 25_000) return 'target';
+  return altitudeOf(state.position,state.dominantBody) > ORBIT_VELOCITY_ALTITUDE ? 'orbit' : 'surface';
+}
+
+export function referenceVelocity(state) {
+  const mode = velocityModeOf(state);
+  if (mode === 'target' && state.targetRelative) return state.targetRelative.velocity;
+  return mode === 'orbit' ? state.velocity : surfaceVelocity(state);
+}
 
 const inverse = q => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+
+export function sasTargetVector(state) {
+  const mode = state.sasMode;
+  if (mode === 'stability') return unit(rotate(thrustAxis, state.holdAttitude ?? state.attitude));
+  if (mode === 'maneuver') {
+    const rem = state.maneuver?.remaining;
+    return rem && length(rem) >= 1e-8 ? unit(rem) : vec();
+  }
+  if (mode === 'target' || mode === 'antitarget') {
+    const raw = state.targetRelative?.position ?? (state.dominantBody === 'moon'
+      ? scale(add(state.position, moonAt(state.time).position), -1)
+      : sub(moonAt(state.time).position, state.position));
+    if (!raw || length(raw) < 1e-8) return vec();
+    return scale(unit(raw), mode === 'antitarget' ? -1 : 1);
+  }
+  const v = referenceVelocity(state);
+  const speed = length(v);
+  if (mode === 'prograde' || mode === 'retrograde') {
+    return speed >= 1e-8 ? scale(unit(v), mode === 'retrograde' ? -1 : 1) : vec();
+  }
+  const h = cross(state.position, v);
+  const hLen = length(h);
+  if (mode === 'normal' || mode === 'antinormal') {
+    return speed >= 1e-8 && hLen >= 1e-8 ? scale(unit(h), mode === 'antinormal' ? -1 : 1) : vec();
+  }
+  if (mode === 'radialOut' || mode === 'radialIn') {
+    let radial;
+    if (speed >= 1e-8 && hLen >= 1e-8) radial = unit(cross(unit(v), unit(h)));
+    else if (length(state.position) >= 1e-8) radial = unit(state.position);
+    else return vec();
+    return scale(radial, mode === 'radialIn' ? -1 : 1);
+  }
+  return vec();
+}
 
 function holdError(state) {
   const q = inverse(state.attitude);
@@ -22,15 +64,9 @@ function holdError(state) {
     const w = q.w * hold.w - dot(q, hold);
     return scale(unit(v), 2 * Math.atan2(length(v), Math.abs(w)) * (w < 0 ? -1 : 1));
   }
-  let target;
-  if (state.sasMode === 'target') {
-    // The other celestial body is the flight map's target.
-    target = state.dominantBody === 'moon' ? scale(add(state.position, moonAt(state.time).position), -1)
-      : sub(moonAt(state.time).position, state.position);
-  } else if (state.sasMode === 'maneuver') target = state.maneuver?.remaining;
-  else target = scale(referenceVelocity(state), state.sasMode === 'retrograde' ? -1 : 1);
+  const target = sasTargetVector(state);
   if (!target || length(target) < 1e-8) return vec();
-  const local = rotate(unit(target), q);
+  const local = rotate(target, q);
   const axis = cross(thrustAxis, local);
   return scale(length(axis) > 1e-10 ? unit(axis) : vec(1), Math.atan2(length(axis), local.y));
 }

@@ -1,5 +1,5 @@
 import { followGround } from '../physics/flight.js';
-import { add, scale, sub } from '../physics/vectors.js';
+import { vec } from '../physics/vectors.js';
 
 export const PEER_TIMEOUT_MS = 15_000;
 
@@ -16,23 +16,35 @@ export const synced = (local, remote) => Math.abs(remote - local) <= 2.5;
 
 // Interpolate in ECI doubles. Express the Hermite curve as a displacement
 // from the first sample to retain small offsets in lunar orbit.
-export function interpolate(a, b, time) {
+const axes = ['x', 'y', 'z'];
+export function interpolateMotion(a, b, time, out) {
   const dt = b.simTime - (a?.simTime ?? b.simTime);
   if (!a || dt <= 0 || dt > 2.5 || time >= b.simTime || time < a.simTime) {
-    const p = a && time < a.simTime && dt > 0 && dt <= 2.5 ? a : b;
+    const paired = a && dt > 0 && dt <= 2.5;
+    const p = paired && time < a.simTime ? a : b;
     const ahead = Math.max(-2.5, time - p.simTime);
-    if (!a || dt <= 0 || dt > 2.5) return {...p, position: add(p.position, scale(p.velocity, ahead))};
-    const acceleration = scale(sub(b.velocity, a.velocity), 1/dt);
-    // Continue at constant velocity after a short acceleration estimate.
-    const impulseTime = Math.min(0.25, ahead);
-    const offset = add(scale(p.velocity, ahead), scale(acceleration, impulseTime * (ahead - impulseTime / 2)));
-    return {...p, position: add(p.position, offset), velocity: add(p.velocity, scale(acceleration, impulseTime))};
+    const impulse = Math.min(0.25, ahead);
+    for (const k of axes) {
+      const acceleration = paired ? (b.velocity[k] - a.velocity[k]) / dt : 0;
+      out.position[k] = p.position[k] + (p.velocity[k]*ahead + acceleration*impulse*(ahead-impulse/2));
+      out.velocity[k] = p.velocity[k] + acceleration*impulse;
+    }
+    return p;
   }
   const t = (time - a.simTime) / dt;
-  const delta = sub(b.position, a.position);
-  const displacement = add(scale(delta, t*t*(3-2*t)), add(scale(a.velocity, dt*t*(1-t)**2),
-    scale(b.velocity, dt*t*t*(t-1))));
-  const velocity = add(scale(delta, 6*t*(1-t)/dt), add(scale(a.velocity, 1-4*t+3*t*t), scale(b.velocity, 3*t*t-2*t)));
+  for (const k of axes) {
+    const delta = b.position[k] - a.position[k];
+    out.position[k] = a.position[k] + (delta*t*t*(3-2*t) + dt*(a.velocity[k]*t*(1-t)**2 + b.velocity[k]*t*t*(t-1)));
+    out.velocity[k] = delta*6*t*(1-t)/dt + a.velocity[k]*(1-4*t+3*t*t) + b.velocity[k]*(3*t*t-2*t);
+  }
+  return null;
+}
+
+export function interpolate(a, b, time) {
+  const motion = {position:vec(), velocity:vec()};
+  const endpoint = interpolateMotion(a,b,time,motion);
+  if (endpoint) return {...endpoint,...motion};
+  const t = (time - a.simTime) / (b.simTime - a.simTime);
   const qa = a.attitude, qb = b.attitude;
   const sign = qa.x*qb.x + qa.y*qb.y + qa.z*qb.z + qa.w*qb.w < 0 ? -1 : 1;
   const mix = sign*t, rest = 1-t;
@@ -40,7 +52,7 @@ export function interpolate(a, b, time) {
   const z = rest*qa.z + mix*qb.z, w = rest*qa.w + mix*qb.w;
   const magnitude = Math.hypot(x,y,z,w) || 1;
   const attitude = {x:x/magnitude, y:y/magnitude, z:z/magnitude, w:w/magnitude};
-  return {...b, position: add(a.position, displacement), velocity, attitude};
+  return {...b, ...motion, attitude};
 }
 
 export function syncForward(sim, target) {

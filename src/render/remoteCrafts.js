@@ -6,9 +6,10 @@ import { partMeshes } from './partMeshes.js';
 import { placeRelative } from './floatingOrigin.js';
 import { createMapArc } from './mapArc.js';
 
+import { stationMesh } from './stationMesh.js';
 function createView(scene, layer, peer) {
   const root = new Group();
-  const ship = partMeshes(peer.parts, vec());
+  const ship = peer.station ? stationMesh() : partMeshes(peer.parts, vec());
   root.add(ship);
   scene.add(root);
   const flameMaterial = new MeshBasicMaterial({color:0x82c5ff, transparent:true, opacity:0.65, depthWrite:false});
@@ -51,7 +52,7 @@ function createView(scene, layer, peer) {
     revision:peer.craftRevision,
     draw(p, s, origin, map, project, photo) {
       placeRelative(root, p.position, origin);
-      root.visible = !map;
+      root.visible = !map && (!p.station || Math.hypot(p.position.x-origin.x,p.position.y-origin.y,p.position.z-origin.z) < 50000);
       root.quaternion.set(p.attitude.x, p.attitude.y, p.attitude.z, p.attitude.w).normalize();
       ship.position.y = -p.comY;
       for (const hinge of ship.userData.legs) hinge.rotation.z = p.legsDeployed ? Math.acos(0.8) : 2.95;
@@ -71,6 +72,7 @@ function createView(scene, layer, peer) {
       }
     },
     dispose() {
+      ship.userData.dispose?.();
       ship.traverse(m => m.geometry?.dispose());
       root.removeFromParent();
       line.removeFromParent();

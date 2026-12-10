@@ -23,14 +23,17 @@ import { canopyArea, packStageIndex } from './recovery.js';
 import { altitudeOf, createState, elevation, groundRadius } from './state.js';
 import { getLaunchSite } from './launchSites.js';
 import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
-
+import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
 const clamp01 = n => Math.max(0, Math.min(1, n));
 export function createSimulation(orbit = false, vehicle, launchSiteId) {
-  return simulateFlight(createState(orbit, vehicle, launchSiteId));
+  const sim = simulateFlight(createState(orbit, vehicle, launchSiteId));
+  if (orbit === 'rendezvous') sim.setupRendezvous();
+  return sim;
 }
 
 export function simulateFlight(initialState) {
   const state = { ...initialState, selectedLaunchSiteId: getLaunchSite(initialState.selectedLaunchSiteId).id, maxQ: 0, maneuver: null };
+  const targets = createTargetTracker(state);
   const legacy = state.vehicle.some(stage => !stage.nodes);
   state.vehicle = normalizeVehicle(state.vehicle);
   if (!state.propellant) initFeeds(state);
@@ -53,14 +56,12 @@ export function simulateFlight(initialState) {
   let reachedRailsBoundary = false;
   let warpInterrupted = false;
   let burnWarpStop = null;
-
   function armBurnWarp() {
     const schedule = burnSchedule(state);
     if (!schedule || schedule.remaining < 1e-8 || schedule.warpStop <= state.time || warpLimit() !== Infinity) return false;
     burnWarpStop = schedule.warpStop;
     return true;
   }
-
   function applyCommands(commands) {
     if (state.crashed) return;
     if (commands.stageLocked !== undefined) state.stageLocked = Boolean(commands.stageLocked);
@@ -103,17 +104,16 @@ export function simulateFlight(initialState) {
     }
     if (commands.throttle !== undefined) state.throttle = clamp01(commands.throttle);
   }
-
   function breakApart() {
     scatterWreck(state);
     state.destructionTime = state.time;
     burnWarpStop = null;
   }
-
   function step(commands = {}, dt = PHYSICS_STEP) {
     rails = null;
     reachedRailsBoundary = false;
     applyCommands(commands);
+    targets.update();
     let remaining = dt;
     while (remaining > 0) {
       const slice = Math.min(PHYSICS_STEP, remaining);
@@ -121,6 +121,7 @@ export function simulateFlight(initialState) {
         if (state.mission.result === 'Crash') followGround(state, slice);
         for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle, state.selectedLaunchSiteId);
         state.time += slice;
+        targets.update();
         remaining -= slice;
         continue;
       }
@@ -134,14 +135,15 @@ export function simulateFlight(initialState) {
         state.time += flown;
         if (state.crashed) {
           breakApart();
+          targets.update();
           remaining -= flown;
           continue;
         }
       }
+      targets.update();
       remaining -= slice;
     }
   }
-
   function warpLimit(input = {}) {
     if (state.crashed || state.cheats?.freezePhysics || (state.cheats?.gravityMultiplier ?? 1) !== 1) {
       return RAILS_WARP_THRESHOLD;
@@ -151,7 +153,6 @@ export function simulateFlight(initialState) {
     return powered.thrust > 0 || state.throttle > 0 || input.throttleAxis > 0 || length(state.position) <= railsBoundary(state.dominantBody) + 1e-7
       || reachedRailsBoundary || state.landed || state.crashed ? RAILS_WARP_THRESHOLD : Infinity;
   }
-
   function approachingEvent() {
     const burn = burnSchedule(state);
     if (burn?.remaining > 1e-8 && burn.warpStop <= state.time && state.time <= burn.start) return true;
@@ -163,7 +164,6 @@ export function simulateFlight(initialState) {
     if (clearance > SOI_WARP_LEAD * (length(velocity) + 1000)) return false;
     return soiCrossingTime(state, state.time, SOI_WARP_LEAD) <= SOI_WARP_LEAD;
   }
-
   function advanceRails(duration, input = {}) {
     warpInterrupted = false;
     if (duration <= 0 || warpLimit(input) === RAILS_WARP_THRESHOLD) return 0;
@@ -202,6 +202,7 @@ export function simulateFlight(initialState) {
       for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle, state.selectedLaunchSiteId);
     }
     state.time = end;
+    targets.update();
     recordFlight(state);
     updateThermal(state, dt);
     if (state.crashed) breakApart();
@@ -212,8 +213,8 @@ export function simulateFlight(initialState) {
     }
     return state.time - began;
   }
-
   function snapshot() {
+    targets.update();
     const i = state.activeStage;
     const fuel = state.fuel[i];
     const stage = state.vehicle[i];
@@ -275,7 +276,6 @@ export function simulateFlight(initialState) {
       },
     };
   }
-
   function mutateState(fn) {
     rails = null;
     reachedRailsBoundary = false;
@@ -287,11 +287,9 @@ export function simulateFlight(initialState) {
     Object.assign(state, massProperties(state));
   }
 
-  return { applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
-    get time() { return state.time; },
-    get warpInterrupted() { return warpInterrupted; },
-    get burnWarpArmed() { return burnWarpStop !== null; },
-    cancelBurnWarp() { burnWarpStop = null; },
-    get crashed() { return state.crashed; },
-  };
+  return { targets, applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
+    setupRendezvous: (peer = null) => mutateState(s => applyRendezvousScenario(s, targets, peer)),
+    get time() { return state.time; }, get warpInterrupted() { return warpInterrupted; },
+    get burnWarpArmed() { return burnWarpStop !== null; }, cancelBurnWarp() { burnWarpStop = null; },
+    get crashed() { return state.crashed; } };
 }

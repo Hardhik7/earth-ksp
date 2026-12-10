@@ -62,3 +62,7 @@
   .flight-instruments:has(#burn-hud:not([hidden])) { flex-wrap: wrap; max-width: calc(100vw - 140px); }
   #burn-hud { width: 148px; padding: 6px; }
 }
+.ca-pin { position:absolute; width:10px; height:10px; border:2px solid #ffcf69; border-radius:50%; transform:translate(-50%,-50%); box-shadow:0 0 2px #111; }
+.ca-pin.target { width:16px; height:16px; border-color:#ff84dd; border-radius:2px; }
+#ca-data { color:#ffcf89; }
+#ca-data[hidden] { display:none; }

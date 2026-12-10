@@ -1,5 +1,5 @@
 import { blueprint, decodeState, encodeState, revision, validParts } from './protocol.js';
-import { interpolate, peerInSubspace, PEER_TIMEOUT_MS, syncForward } from './subspace.js';
+import { interpolateMotion, interpolate, peerInSubspace, PEER_TIMEOUT_MS, syncForward } from './subspace.js';
 import { createRoom } from './hardcore.js';
 import { flightPresence } from './roomPads.js';
 
@@ -90,6 +90,20 @@ export function createMultiplayer(clock = () => performance.now()) {
       packet = encodeState(s, wire.id, callsign, craft.revision, warp, room.roomMode);
       send(packet);
     },
+    sampleTarget(time, out) {
+      const peer = peers.get(targetId);
+      if (!peer?.state || peer.state.crashed) return null;
+      const age = clock() - peer.receivedAt;
+      if (age >= PEER_TIMEOUT_MS || (!api.room && !peerInSubspace(time, peer.state, age))) return null;
+      const samples = peer.samples;
+      const i = sampleIndex(samples, time);
+      interpolateMotion(samples[i-1], samples[i], time, out);
+      out.peerId = targetId;
+      out.callsign = peer.state.callsign;
+      out.soi = peer.state.soi;
+      out.landed = peer.state.landed;
+      return out;
+    },
     roster(time) {
       const rows = [];
       for (const [id, peer] of peers) {
@@ -107,8 +121,7 @@ export function createMultiplayer(clock = () => performance.now()) {
         let sample = state;
         if (live) {
           const samples = peer.samples;
-          const end = samples.findIndex(p => p.simTime >= time);
-          const i = end < 0 ? samples.length - 1 : Math.min(samples.length - 1, Math.max(1, end));
+          const i = sampleIndex(samples, time);
           sample = interpolate(samples[i-1], samples[i], time);
         }
         rows.push({...sample, simTime:state.simTime, synced:live, offset:state.simTime-time,
@@ -136,4 +149,10 @@ export function createMultiplayer(clock = () => performance.now()) {
     });
   }
   return api;
+}
+
+function sampleIndex(samples, time) {
+  let i = samples.length - 1;
+  while (i > 1 && samples[i-1].simTime >= time) i--;
+  return i;
 }

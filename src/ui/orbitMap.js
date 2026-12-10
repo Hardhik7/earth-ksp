@@ -1,6 +1,7 @@
 import { setProperty } from './dom.js';
 import { add } from '../physics/vectors.js';
 
+import { createApproachOverlay } from './approachOverlay.js';
 const get = id => document.getElementById(id);
 
 function formatApsis(apsis, missing) {
@@ -26,6 +27,7 @@ function encounterData(element, encounter) {
 }
 
 export function createOrbitMap(project) {
+  const approach = createApproachOverlay();
   const layer = get('map-layer');
   const summary = get('apsides');
   const ship = get('map-ship');
@@ -34,7 +36,8 @@ export function createOrbitMap(project) {
   const apText = get('apsis-ap');
   const peText = get('apsis-pe');
 
-  return (map, { position, landed }) => {
+  return (map, snapshot) => {
+    const { position, landed } = snapshot;
     setProperty(layer, 'hidden', !map.active);
     setProperty(summary, 'hidden', !map.active || landed === true);
     setProperty(get('map-focus'), 'hidden', !map.active);
@@ -49,6 +52,7 @@ export function createOrbitMap(project) {
       setProperty(element.style, 'left', `${projected.x}%`);
       setProperty(element.style, 'top', `${projected.y}%`);
     }
+    approach(snapshot, map, pin);
     const { orbit } = map;
     setProperty(apText, 'textContent', formatApsis(orbit?.ap, orbit ? 'Open orbit' : '—'));
     setProperty(peText, 'textContent', formatApsis(orbit?.pe, '—'));

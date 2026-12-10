@@ -128,30 +128,36 @@
 }
 .nav-readout {
   position: absolute;
-  left: 31.43%;
-  top: 3.02%;
-  width: 37.14%;
-  height: 10.89%;
+  left: 50%;
+  top: 1.8%;
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: 37%;
+  max-width: 92%;
   z-index: 3;
-  border: 0;
-  border-radius: 3px;
-  padding: 1px 5px;
-  background: transparent;
+  border: 1px solid #6c767e;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: #141a15;
+  box-shadow: 0 0 0 2px #3b4248, 0 2px 6px #00000073;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  align-items: flex-end;
+  align-items: center;
+  gap: 1px;
   pointer-events: auto;
   transition: background 120ms ease;
 }
-.nav-readout:hover { background: #5ae6431a; }
+.nav-readout:hover { background: #1d291f; }
 .nav-readout:focus-visible { outline: 1.5px solid #67f04f; outline-offset: 0; }
 .nav-readout-top {
   width: 100%;
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  line-height: 1;
+  gap: 4px;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 #nav-ref-tag {
   font: 700 7px/1 ui-monospace, Consolas, monospace;
@@ -160,10 +166,10 @@
   opacity: 0.88;
 }
 #nav-mode {
-  margin-left: auto;
-  font: 700 9.5px/1 system-ui, sans-serif;
+  font: 700 9.5px/1.1 system-ui, sans-serif;
   color: #67f04f;
   text-shadow: 0 0 6px #37c92a55;
+  white-space: nowrap;
 }
 #nav-speed {
   font: 700 10.5px/1.15 ui-monospace, Consolas, monospace;
@@ -199,30 +205,29 @@
   text-shadow: 0 0 6px #37c92a55;
 }
 
-.sas-controls {
-  display: grid;
-  gap: 3px;
-  padding: 4px;
-  width: 102px;
-  flex-shrink: 0;
+.sas-controls { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex-shrink: 0; z-index: 4; }
+.sas-bar { display: inline-flex; align-items: center; gap: 3px; padding: 3px; }
+.sas-bar .sas { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; font-size: 10px; font-weight: 650; white-space: nowrap; }
+.sas-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }
+.sas-mode-badge { color: #d7f5ec; font: 600 9.5px/1 ui-monospace, Consolas, monospace; }
+.sas[aria-pressed="false"] .sas-mode-badge { color: var(--muted); }
+.sas-expand { border: 1px solid var(--line); border-radius: 4px; background: #10232e; color: var(--muted); padding: 4px 6px; font-size: 10px; line-height: 1; }
+.sas-expand:hover { background: #294754; color: white; }
+.sas-grid { position: absolute; left: 0; bottom: calc(100% + 5px); display: grid; grid-template-columns: repeat(2, minmax(84px, auto)); gap: 3px; padding: 5px; z-index: 6; }
+.sas-grid button {
+  display: inline-flex; align-items: center; gap: 5px; text-align: left; padding: 4px 6px;
+  font-size: 10px; line-height: 1.2; white-space: nowrap; border: 1px solid var(--line); border-radius: 4px; background: #10232e; color: var(--muted);
 }
-.sas-controls button {
-  text-align: left;
-  padding: 3px 6px;
-  font-size: 9.5px;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-.sas-controls button[aria-pressed="true"] {
-  background: #284754;
-  border-color: #86d6c088;
-  color: #dcfff5;
-}
+.sas-grid button:hover:not(:disabled) { background: #294754; color: white; }
+.sas-grid button[aria-pressed="true"] { background: #284754; border-color: #86d6c088; color: #dcfff5; }
+.sas-grid button:disabled { opacity: 0.36; cursor: not-allowed; }
+.sas-grid [data-sas="stability"], .sas-grid [data-sas="maneuver"] { grid-column: 1 / -1; }
+.sas-ico { font-size: 11px; line-height: 1; }
 
 @media (max-width: 650px) {
   .flight-instruments { --bezel-width: clamp(148px, 42vw, 178px); left: 8px; bottom: 8px; gap: 5px; }
-  .sas-controls { width: 88px; padding: 3px; gap: 2px; }
-  .sas-controls button { padding: 2px 4px; font-size: 9px; }
+  .sas-grid { grid-template-columns: repeat(2, minmax(76px, auto)); }
+  .sas-grid button { padding: 3px 5px; font-size: 9.5px; }
   #nav-mode { font-size: 8.5px; }
   #nav-speed, #heading { font-size: 9px; }
   .nav-hdg-label { font-size: 8px; }
