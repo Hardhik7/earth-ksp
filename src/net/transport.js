@@ -6,17 +6,36 @@ const relayUrls = [
   'wss://relay.snort.social',
 ];
 
-async function fetchIceServers(url) {
-  if (!url) return;
+const isTurnUrl = url => typeof url === 'string' && /^turns?:/i.test(url);
+
+function turnPriority(url) {
+  const [address, query] = url.toLowerCase().split('?');
+  const secure = address.startsWith('turns:');
+  const tcp443 = address.endsWith(':443') && new URLSearchParams(query).get('transport') === 'tcp';
+  return (tcp443 ? 2 : 0) + (secure ? 1 : 0);
+}
+
+function normalizeTurnServers(payload) {
+  const servers = Array.isArray(payload) ? payload : payload?.iceServers;
+  if (!Array.isArray(servers)) return [];
+  const byPriority = (a, b) => turnPriority(b) - turnPriority(a);
+  return servers.flatMap(server => {
+    const urls = (Array.isArray(server?.urls) ? server.urls : [server?.urls])
+      .filter(isTurnUrl).sort(byPriority);
+    if (!urls.length) return [];
+    return [{urls, username: server.username, credential: server.credential}];
+  }).sort((a, b) => byPriority(a.urls[0], b.urls[0]));
+}
+
+async function fetchTurnServers(url) {
+  if (!url) return [];
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const response = await fetch(url, {signal: controller.signal});
-    if (!response.ok) return;
-    const {iceServers} = await response.json();
-    if (Array.isArray(iceServers) && iceServers.length) return iceServers;
+    return response.ok ? normalizeTurnServers(await response.json()) : [];
   } catch {
-    // Trystero supplies its default STUN servers when rtcConfig is omitted.
+    return [];
   } finally {
     clearTimeout(timer);
   }
@@ -72,9 +91,9 @@ export async function openTransport(mode, input, {
   if (mode === 'local') return localRoom(code);
   if (mode !== 'online') throw new Error('Unknown room transport.');
   if (!globalThis.RTCPeerConnection) throw new Error('This browser lacks WebRTC.');
-  const [{joinRoom}, iceServers] = await Promise.all([loadTrystero(), fetchIceServers(turnApiUrl)]);
+  const [{joinRoom}, turnServers] = await Promise.all([loadTrystero(), fetchTurnServers(turnApiUrl)]);
   const config = {appId, identity: 'none', relayConfig: {urls: relayUrls}};
-  if (iceServers) config.rtcConfig = {iceServers};
+  if (turnServers.length) config.turnConfig = turnServers;
   const room = joinRoom(config, code);
   try {
     let reportError, pendingError;
@@ -89,6 +108,8 @@ export async function openTransport(mode, input, {
     const {peerId: id} = await room.getSelf();
     return {
       id,
+      turnActive: turnServers.length > 0,
+      turnServerCount: turnServers.length,
       start(h) {
         action.onMessage((data, {peerId}) => h.message(data, peerId));
         room.onPeerLeave(({peerId}) => h.leave(peerId));

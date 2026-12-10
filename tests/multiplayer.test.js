@@ -44,13 +44,45 @@ test('online rooms use curated Nostr relays and fetched ICE servers', async t =>
     'wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social',
   ]);
   assert.ok(config.relayConfig.urls.every(url => new URL(url).hostname !== 'nostr-pub.wellorder.net'));
-  assert.deepEqual(config.rtcConfig, {iceServers});
-  assert.equal(config.turnConfig, undefined);
+  assert.equal(config.rtcConfig, undefined);
+  assert.deepEqual(config.turnConfig, [{
+    ...iceServers[1], urls: [...iceServers[1].urls].reverse(),
+  }]);
   assert.equal(request.mock.calls[0].arguments[0], turnApiUrl);
   const error = mock.fn();
   transport.start({error});
   roomError({code: 'peer-connect-failed'});
   assert.match(error.mock.calls[0].arguments[0], /Could not connect to a peer/);
+});
+
+test('Metered raw TURN credentials reach joinRoom after the full JSON body loads', async t => {
+  stubWebRtc(t);
+  const iceServers = [
+    {urls: 'stun:stun.relay.metered.ca:80'},
+    {urls: 'turn:global.relay.metered.ca:80', username: 'u', credential: 'p'},
+    {urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: 'u', credential: 'p'},
+  ];
+  const body = Promise.withResolvers();
+  const json = t.mock.fn(() => body.promise);
+  t.mock.method(globalThis, 'fetch', async () => ({ok: true, json}));
+  const joinRoom = t.mock.fn(() => ({
+    onError() {}, makeAction() {}, getSelf: async () => ({peerId: 'pilot'}),
+    onPeerJoin() {}, onPeerLeave() {}, leave() {},
+  }));
+  const joining = openTransport('online', 'orb', {
+    turnApiUrl: 'https://turn.example.test/ice', loadTrystero: async () => ({joinRoom}),
+  });
+  await Promise.resolve();
+  assert.equal(json.mock.callCount(), 1);
+  assert.equal(joinRoom.mock.callCount(), 0);
+  body.resolve(iceServers);
+  const transport = await joining;
+  const [config] = joinRoom.mock.calls[0].arguments;
+  assert.deepEqual(config.turnConfig, [iceServers[2], iceServers[1]].map(server => ({
+    ...server, urls: [server.urls],
+  })));
+  assert.equal(transport.turnActive, true);
+  assert.equal(transport.turnServerCount, 2);
 });
 
 test('online rooms retain default STUN when the TURN response times out', async t => {
@@ -69,12 +101,16 @@ test('online rooms retain default STUN when the TURN response times out', async 
   });
   await Promise.resolve();
   const signal = request.mock.calls[0].arguments[1].signal;
-  mock.timers.tick(3499);
+  mock.timers.tick(5999);
   assert.equal(signal.aborted, false);
+  assert.equal(joinRoom.mock.callCount(), 0);
   mock.timers.tick(1);
-  await joining;
+  const transport = await joining;
   assert.equal(signal.aborted, true);
   assert.equal(joinRoom.mock.calls[0].arguments[0].rtcConfig, undefined);
+  assert.equal(joinRoom.mock.calls[0].arguments[0].turnConfig, undefined);
+  assert.equal(transport.turnActive, false);
+  assert.equal(transport.turnServerCount, 0);
 });
 
 function network() {

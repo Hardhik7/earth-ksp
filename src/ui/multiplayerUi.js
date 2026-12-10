@@ -28,11 +28,12 @@ export function createMultiplayerUi(mp, getSimulation, register) {
     <label>Room code<input name="code" placeholder="ORBIT-4821" maxlength="24" autocapitalize="characters"></label>
     <div class="mp-actions"><button data-do="create">Create Room</button><button data-do="join">Join Room</button>
       <button data-do="copy" hidden>Copy Invite Link</button><button data-do="leave" hidden>Disconnect</button></div>
-    <output role="status"></output><div class="mp-roster"></div>`;
+    <output role="status"></output><output class="mp-relay" hidden></output><div class="mp-roster"></div>`;
   document.querySelector('.flight-rail').prepend(panel);
   const field = name => panel.querySelector('[name='+name+']');
   const button = action => panel.querySelector('[data-do='+action+']');
   const status = panel.querySelector('output');
+  const relay = panel.querySelector('.mp-relay');
   const list = panel.querySelector('.mp-roster');
   const rows = new Map();
   let busy = false;
@@ -54,6 +55,9 @@ export function createMultiplayerUi(mp, getSimulation, register) {
       button(key).disabled = busy;
     }
     for (const key of ['copy','leave']) button(key).hidden = !mp.connected;
+    const turnServerCount = mp.turnServerCount;
+    relay.hidden = turnServerCount === undefined;
+    relay.textContent = turnServerCount ? `Relay: TURN active (${turnServerCount} servers)` : 'Relay: STUN only';
     pill.textContent = mp.connected ? 'MP · ' + mp.count : 'MP';
   }
   async function join(create) {

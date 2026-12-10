@@ -7,6 +7,7 @@ export function createMultiplayer(clock = () => performance.now()) {
   const peers = new Map();
   const api = {
     get connected() { return !!wire; },
+    get turnServerCount() { return wire?.turnServerCount; },
     get count() { return peers.size; },
     get targetId() { return targetId; },
     error: '',
