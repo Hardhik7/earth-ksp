@@ -1,8 +1,15 @@
+import { getLaunchSite } from '../physics/launchSites.js';
 import { setAttribute, setProperty } from './dom.js';
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const get = id => document.getElementById(id);
 const velocityOrder = ['auto', 'surface', 'orbit'];
 const cameraLabels = { horizon: 'Horizon', orbital: 'Orbital' };
+
+export function setFlightHudHidden(flight, hidden) {
+  if (hidden && flight.contains(document.activeElement)) document.activeElement.blur?.();
+  flight.classList.toggle('hud-hidden', hidden);
+  flight.setAttribute('aria-hidden', String(hidden));
+}
 
 export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, setSas, setVelocityMode, toggleMute, cycleFocus, toggleLegs }) {
   const pad = get('pad');
@@ -10,6 +17,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   const sas = get('sas');
   const status = get('flight-status');
   const site = get('site');
+  const mobileSite = get('mobile-site');
   const map = get('map');
   const audioToggle = get('audio-toggle');
   const audioLabel = audioToggle?.querySelector('.audio-label');
@@ -111,7 +119,12 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     setProperty(legs.firstChild, 'nodeValue', snapshot.legsDeployed ? 'Retract legs ' : 'Deploy legs ');
     setAttribute(map, 'aria-pressed', mapView);
     for (const button of sasModes) setAttribute(button, 'aria-pressed', snapshot.sas && button.dataset.sas === snapshot.sasMode);
-    put(site, orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km' : orbitStart ? 'Circular orbit start · 500 km' : 'Equator · 0° N / 0° E');
+    const base = getLaunchSite(snapshot.selectedLaunchSiteId);
+    const location = orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km' : orbitStart ? 'Circular orbit start · 500 km'
+      : `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;
+    put(site, location);
+    put(mobileSite, location);
+    setAttribute(site, 'title', orbitStart ? location : base.name);
     const seconds = Math.floor(snapshot.time);
     put(outputs['mission-time'], `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`);
     put(outputs['warp-rate'], `${warp}×`);

@@ -1,9 +1,10 @@
 import { BufferAttribute, BufferGeometry, ConeGeometry, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial } from 'three';
 import { moonAt } from '../physics/bodies.js';
-import { orbitalElements, trajectoryPoint } from '../physics/orbit.js';
-import { sub, vec } from '../physics/vectors.js';
+import { orbitalElements } from '../physics/orbit.js';
+import { length, sub, vec } from '../physics/vectors.js';
 import { partMeshes } from './partMeshes.js';
 import { placeRelative } from './floatingOrigin.js';
+import { createMapArc } from './mapArc.js';
 
 function createView(scene, layer, peer) {
   const root = new Group();
@@ -29,19 +30,20 @@ function createView(scene, layer, peer) {
   const geometry = new BufferGeometry();
   const points = new BufferAttribute(new Float32Array(129 * 3), 3);
   geometry.setAttribute('position', points);
-  const line = new Line(geometry, new LineBasicMaterial({color, transparent:true, opacity:0.75}));
+  const line = new Line(geometry, new LineBasicMaterial({color, transparent:true, opacity:0.75, depthTest:true, depthWrite:false}));
   line.frustumCulled = false;
   scene.add(line);
-  const pathPoint = vec();
+  const sample = {position:vec()};
   const earthCenter = {position:vec(), velocity:vec()};
   function drawPath(p, origin, time) {
     const center = p.soi === 'moon' ? moonAt(time) : earthCenter;
-    const orbit = orbitalElements({dominantBody:p.soi, position:sub(p.position, center.position), velocity:sub(p.velocity, center.velocity)});
-    if (!orbit) { line.visible = false; return; }
+    const state = {dominantBody:p.soi, position:sub(p.position, center.position), velocity:sub(p.velocity, center.velocity)};
+    const orbit = orbitalElements(state);
+    const arc = orbit && createMapArc(state, orbit, Math.max(1e9, length(state.position)*1.16), center.position);
+    if (!arc) { line.visible = false; return; }
     for (let i = 0; i < points.count; i++) {
-      trajectoryPoint(orbit, i / (points.count-1), Math.max(1e9, orbit.peri*2), pathPoint);
-      points.setXYZ(i, center.position.x - origin.x + pathPoint.x,
-        center.position.y - origin.y + pathPoint.y, center.position.z - origin.z + pathPoint.z);
+      const {position} = arc.sample(i / (points.count-1), sample);
+      points.setXYZ(i, position.x - origin.x, position.y - origin.y, position.z - origin.z);
     }
     points.needsUpdate = true;
   }

@@ -55,7 +55,7 @@ export function scatterWreck(state) {
   }
 }
 
-export function advanceDebris(debris, dt, epoch, vehicle) {
+export function advanceDebris(debris, dt, epoch, vehicle, launchSiteId) {
   if (debris.landed) return followGround(debris, dt);
   const body = debris.dominantBody;
   const stage = debris.diameter ? debris : vehicle[debris.stage];
@@ -70,10 +70,10 @@ export function advanceDebris(debris, dt, epoch, vehicle) {
   const end = sample(dt);
   const attitudeAt = t => debris.angularVelocity ? rotateLocal(debris.attitude, debris.angularVelocity, t) : debris.attitude;
   const depth = (position, t) => debris.nodes ? hullDepth(debris.nodes, debris.pivot, position, attitudeAt(t), debris.legsDeployed) : 0;
-  const contact = contactTime(debris, end, dt, sample, epoch, body, depth);
+  const contact = contactTime(debris, end, dt, sample, epoch, body, depth, launchSiteId);
   if (contact !== null) {
     const { position } = sample(contact);
-    debris.position = impactPosition(position, epoch + contact, body, depth(position, contact));
+    debris.position = impactPosition(position, epoch + contact, body, depth(position, contact), launchSiteId);
     debris.attitude = attitudeAt(contact);
     debris.landed = true;
     followGround(debris, dt - contact);
@@ -85,11 +85,11 @@ export function advanceDebris(debris, dt, epoch, vehicle) {
   else {
     Object.assign(debris, sample(crossing));
     switchPrimary(debris, epoch + crossing);
-    if (dt > crossing) advanceDebris(debris, dt - crossing, epoch + crossing, vehicle);
+    if (dt > crossing) advanceDebris(debris, dt - crossing, epoch + crossing, vehicle, launchSiteId);
   }
 }
 
-export function coastDebris(debris, duration, epoch, vehicle) {
+export function coastDebris(debris, duration, epoch, vehicle, launchSiteId) {
   let elapsed = 0;
   while (elapsed < duration && !debris.landed) {
     const remaining = duration - elapsed;
@@ -114,7 +114,7 @@ export function coastDebris(debris, duration, epoch, vehicle) {
       continue;
     }
     const dt = Math.min(PHYSICS_STEP, remaining);
-    advanceDebris(debris, dt, epoch + elapsed, vehicle);
+    advanceDebris(debris, dt, epoch + elapsed, vehicle, launchSiteId);
     elapsed += dt;
   }
   if (debris.landed) followGround(debris, duration - elapsed);

@@ -107,7 +107,7 @@ export function resolveContact(state, time) {
 
   const lunar = state.dominantBody === 'moon';
   const ground = rotateEarth(localUp, -earthAngle(time));
-  const splashdown = !lunar && groundRadius(state.position, time) <= EARTH_RADIUS &&
+  const splashdown = !lunar && groundRadius(state.position, time, 'earth', state.selectedLaunchSiteId) <= EARTH_RADIUS &&
     !landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);
   const deployed = state.chute.phase === 'main' || state.chute.phase === 'drogue';
   const main = state.chute.phase === 'main' && packStageIndex(state) >= 0 && state.chute.inflation > 0;

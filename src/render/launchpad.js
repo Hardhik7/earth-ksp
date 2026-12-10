@@ -1,6 +1,8 @@
 import { PointLight, SpotLight } from 'three';
 import { earthAngle, rotateEarth } from '../physics/earthFrame.js';
-import { PAD_ANCHOR, PAD_HEIGHT } from '../physics/state.js';
+import { EARTH_RADIUS } from '../physics/constants.js';
+import { getLaunchSite, launchSiteAngle, launchSitePosition } from '../physics/launchSites.js';
+import { PAD_HEIGHT } from '../physics/state.js';
 import { add, dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
 import { DEFAULT_SUN_DIRECTION, smoothstep } from './atmosphereMath.js';
 import { createLaunchComplex } from './launchComplex.js';
@@ -10,8 +12,8 @@ import {
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-export function computePadSunElevation(time = 0, sunDirection = DEFAULT_SUN_DIRECTION) {
-  const angle = earthAngle(time);
+export function computePadSunElevation(time = 0, sunDirection = DEFAULT_SUN_DIRECTION, launchSiteId) {
+  const angle = launchSiteAngle(launchSiteId, earthAngle(time));
   const padUp = rotateEarth(vec(1, 0, 0), angle);
   const sunDir = unit(sunDirection ?? DEFAULT_SUN_DIRECTION);
   const sunDot = clamp(dot(padUp, sunDir), -1, 1);
@@ -74,7 +76,7 @@ export function createLaunchpad(quality) {
   const plumeLight = new PointLight(0xff942e, 0, 155, 1.25);
   plumeLight.visible = false;
 
-  let prevTime = null, ignited = false, ignitionTime = 0, retract = 0;
+  let prevTime = null, prevSite, ignited = false, ignitionTime = 0, retract = 0;
   let lastNight = 0, lastFlood = 0, lastPlume = 0;
 
   function reset() {
@@ -85,8 +87,10 @@ export function createLaunchpad(quality) {
   }
 
   function update(origin, time = 0, sunDirection = DEFAULT_SUN_DIRECTION, flight = null) {
-    const angle = earthAngle(time);
-    const anchor = rotateEarth(PAD_ANCHOR, angle);
+    const siteId = getLaunchSite(flight?.launchSiteId).id;
+    const earthRot = earthAngle(time);
+    const anchor = launchSitePosition(siteId, earthRot);
+    const angle = launchSiteAngle(siteId, earthRot);
     const padOffset = sub(anchor, origin);
     group.position.set(padOffset.x, padOffset.y, padOffset.z);
     group.rotation.set(0, angle, -Math.PI / 2, 'YXZ');
@@ -94,16 +98,17 @@ export function createLaunchpad(quality) {
     const thrust = flight?.thrust ?? 0;
     const landed = flight?.landed ?? true;
     const dominantBody = flight?.dominantBody ?? 'earth';
-    const altitude = flight?.altitude ?? Math.max(0, length(origin) - length(PAD_ANCHOR));
+    const altitude = flight?.altitude ?? Math.max(0, length(origin) - EARTH_RADIUS);
     const eye = flight?.cameraPosition ?? origin;
     group.visible = dominantBody === 'earth' && !flight?.mapActive &&
       Math.max(altitude, flight?.cameraAltitude ?? 0) <= 35_000 &&
       Math.hypot(eye.x - anchor.x, eye.y - anchor.y, eye.z - anchor.z) <= 35_000;
 
-    if (prevTime === null || time < prevTime || (time === 0 && landed && thrust === 0)) {
+    if (siteId !== prevSite || time < prevTime || (time === 0 && landed && thrust === 0)) {
       reset();
     }
     prevTime = time;
+    prevSite = siteId;
     if (!ignited && (thrust > 0 || !landed)) {
       ignited = true;
       ignitionTime = time;
@@ -124,7 +129,7 @@ export function createLaunchpad(quality) {
     }
     retract = maxRetract;
 
-    const { padUp, nightFactor } = computePadSunElevation(time, sunDirection);
+    const { padUp, nightFactor } = computePadSunElevation(time, sunDirection, siteId);
     const padProx = dominantBody === 'earth' ? 1 - smoothstep(120, 450, length(padOffset)) : 0;
     const floodScale = nightFactor * padProx;
     lastNight = nightFactor;

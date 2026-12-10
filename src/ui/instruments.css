@@ -26,6 +26,41 @@
 }
 #map-pe { transform: translate(9px, 4px); }
 #map-pe::before { top: -5px; }
+.map-launchpad {
+  position: absolute;
+  transform: translate(10px, -50%);
+  padding: 2px 5px;
+  border: 1px solid #6dade47a;
+  border-radius: 4px;
+  background: #0b1923e8;
+  color: #dceee8;
+  white-space: nowrap;
+  font: 600 10px ui-monospace, Consolas, monospace;
+}
+.map-launchpad::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -11px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: #0b1923;
+  transform: translate(-50%, -50%);
+}
+.map-launchpad.active {
+  z-index: 1;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.map-launchpad.active::before {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+  background: transparent;
+  box-shadow: 0 0 0 1px #0b1923;
+}
 #map-ship {
   position: absolute;
   width: 9px;

@@ -13,7 +13,10 @@ export function createBuilder(root, preview, launch, updateStages) {
         <span class="vab-kicker">Earth Flight</span><h1>Vehicle Assembly Building</h1>
       </div></div>
       <div class="vab-launch"><p id="vab-check" aria-live="polite"></p>
-        <button class="vab-go" data-action="launch" type="button">Launch <span aria-hidden="true">↗</span></button>
+        <div class="vab-launch-actions">
+          <select class="launch-site-select" aria-label="Launch base"></select>
+          <button class="vab-go" data-action="launch" type="button">Launch <span aria-hidden="true">↗</span></button>
+        </div>
       </div>
     </header>
     <section class="vab-presets" aria-label="Flight presets"><span class="vab-kicker">Presets</span>

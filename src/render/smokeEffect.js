@@ -98,10 +98,10 @@ export function createSmokeEffect() {
     if (downDot > 0.15) {
       const rayDist = Math.min(80, groundClearance / downDot);
       const hit = add(nozzle, scale(exhaust, rayDist));
-      const hitR = groundRadius(hit, state.time, state.dominantBody);
+      const hitR = groundRadius(hit, state.time, state.dominantBody, state.selectedLaunchSiteId);
       targetPos = scale(unit(hit), hitR + 0.9);
     } else {
-      targetPos = scale(up, groundRadius(targetPos, state.time, state.dominantBody) + 0.9);
+      targetPos = scale(up, groundRadius(targetPos, state.time, state.dominantBody, state.selectedLaunchSiteId) + 0.9);
     }
     puff(state, targetPos, up, thrustFactor, groundFactor);
   }
@@ -169,7 +169,7 @@ export function createSmokeEffect() {
         p.vel = add(surfVel, nextRel);
         p.pos = add(p.pos, scale(p.vel, dt));
 
-        const minR = groundRadius(p.pos, state.time, state.dominantBody) + p.size * 0.22;
+        const minR = groundRadius(p.pos, state.time, state.dominantBody, state.selectedLaunchSiteId) + p.size * 0.22;
         const r = length(p.pos);
         if (r < minR) {
           p.pos = scale(up, minR);
@@ -184,7 +184,7 @@ export function createSmokeEffect() {
     const exhaust = rotate(vec(0, -1, 0), state.attitude);
     const nozzleOffset = add(scale(exhaust, state.comY ?? 0), visualOffset);
     const nozzle = add(state.position, nozzleOffset);
-    const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time, state.dominantBody));
+    const groundClearance = Math.max(0, length(nozzle) - groundRadius(nozzle, state.time, state.dominantBody, state.selectedLaunchSiteId));
     const totalThrust = (state.liquidThrust ?? 0) + (state.solidThrust ?? 0);
     const groundFactor = 1 - smoothstep(45, SMOKE_MAX_ALTITUDE, groundClearance);
     const thrustFactor = totalThrust > 0 ? Math.min(1.4, Math.max(0.24, Math.pow(totalThrust / 3_420_000, 0.45))) : 0;
@@ -205,7 +205,7 @@ export function createSmokeEffect() {
     if (state.crashed && state.destructionTime !== prevDestruction && state.time - state.destructionTime < 0.5) {
       prevDestruction = state.destructionTime;
       const site = state.mission.result === 'Crash'
-        ? scale(up, groundRadius(state.position, state.time, state.dominantBody) + 1.5)
+        ? scale(up, groundRadius(state.position, state.time, state.dominantBody, state.selectedLaunchSiteId) + 1.5)
         : state.position;
       activeCount = Math.min(activeCount, MAX_SMOKE_PARTICLES - 56);
       for (let i = 0; i < 56; i++) puff(state, site, up, 1.2, 1);

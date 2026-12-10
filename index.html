@@ -32,12 +32,13 @@
       <header class="top-bar">
         <div class="identity">
           <span class="mission-mark" aria-hidden="true"></span>
-          <div><h1>Earth Flight</h1><p id="site">Equator &middot; 0&deg; N / 0&deg; E</p></div>
+          <div><h1>Earth Flight</h1><p id="site"></p></div>
         </div>
         <div class="top-actions">
           <div class="view-switch" role="group" aria-label="Flight views">
             <button type="button" id="open-vab">VAB</button>
             <button type="button" id="pad" aria-pressed="true">Launchpad</button>
+            <select id="flight-launch-site" class="launch-site-select" aria-label="Base for Launchpad reset"></select>
             <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
             <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
@@ -52,6 +53,7 @@
       <button id="mobile-telemetry" aria-label="Flight telemetry details" aria-expanded="false" aria-controls="flight-data">
         <span>ALT <output></output></span><span>SPD <output></output></span>
         <span>APO/PERI <output></output></span><span>SOI <output></output></span>
+        <span id="mobile-site"></span>
       </button>
       <section class="telemetry panel" id="flight-data" aria-labelledby="flight-status">
         <div class="panel-heading"><span>Telemetry</span><span id="soi">SOI: EARTH</span><span id="flight-status" class="status">On pad</span></div>

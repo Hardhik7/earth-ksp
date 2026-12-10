@@ -13,7 +13,8 @@ import { createBuilder } from './ui/builder.js';
 import { createStagingStack } from './ui/stagingStack.js';
 import { mapFrame } from './render/trajectory.js';
 import { createControls } from './ui/controls.js';
-import { createHud } from './ui/hud.js';
+import { createHud, setFlightHudHidden } from './ui/hud.js';
+import { bindLaunchSiteSelectors } from './ui/launchSiteSelector.js';
 import { createManeuverEditor } from './ui/maneuverEditor.js';
 import { createNavball } from './ui/navball.js';
 import { createOrbitMap } from './ui/orbitMap.js';
@@ -78,12 +79,8 @@ function start() {
 
   function setHudHidden(next) {
     hudHidden = Boolean(next);
-    if (hudHidden && flight.contains(document.activeElement)) {
-      document.activeElement.blur?.();
-    }
     if (hudHidden) staging.clearHover();
-    flight.classList.toggle('hud-hidden', hudHidden);
-    flight.setAttribute('aria-hidden', String(hudHidden));
+    setFlightHudHidden(flight, hudHidden);
   }
 
   function setStart(nextOrbit) {
@@ -92,7 +89,7 @@ function start() {
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
-    simulation = createSimulation(orbitStart, stack);
+    simulation = createSimulation(orbitStart, stack, launchSites.value);
     simulation.mutateState(state => {
       state.cheats = { ...cheats };
       state.stageLocked = stageLocked;
@@ -164,7 +161,10 @@ function start() {
   }
   const rail = flight.querySelector('.flight-rail');
   const godUi = createGodModeUi(rail, {
-    onPreset: id => doTeleport(buildPresetState(id, simulation.snapshot().time)),
+    onPreset: id => {
+      const snapshot = simulation.snapshot();
+      doTeleport(buildPresetState(id, snapshot.time, undefined, snapshot.selectedLaunchSiteId));
+    },
     onCustomTeleport: opts => doTeleport(buildCustomTeleport(opts, simulation.snapshot().time)),
     onCheatChange: (key, value) => {
       cheats[key] = value;
@@ -210,6 +210,7 @@ function start() {
     vehicle = built;
     openFlight(false);
   }, staging.update);
+  const launchSites = bindLaunchSiteSelectors(document.getElementById('flight-launch-site'), vab.querySelector('.launch-site-select'));
   vab.append(stageRoot);
   staging.revealNext();
   function openVab() {

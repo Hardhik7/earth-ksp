@@ -43,6 +43,7 @@ export function createMultiplayer(clock = () => performance.now()) {
             if (!state) return;
             const previous = peer.state;
             if (!previous || previous.craftRevision !== state.craftRevision || previous.soi !== state.soi
+              || previous.launchSiteId !== state.launchSiteId
               || previous.simTime >= state.simTime || state.simTime - previous.simTime > 2.5) peer.samples = [];
             peer.samples.push(state);
             while (peer.samples.length > 2 && (state.simTime - peer.samples[1].simTime > 2.5

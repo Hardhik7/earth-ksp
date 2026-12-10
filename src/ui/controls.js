@@ -19,7 +19,8 @@ export function createControls(actions) {
   window.addEventListener('keydown', event => {
     const tag = event.target?.tagName;
     const flightSlider = event.target?.id === 'touch-throttle';
-    if (!flightSlider && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+    const padPhotoMode = event.target?.id === 'flight-launch-site' && event.code === 'F2';
+    if (!flightSlider && !padPhotoMode && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
     if (event.altKey && event.code === 'KeyL') {
       event.preventDefault();
       if (!event.repeat) {

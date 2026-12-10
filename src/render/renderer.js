@@ -15,6 +15,7 @@ import { createStars } from './stars.js';
 import { computeSunOcclusion, createSun } from './sun.js';
 import { createTrajectory } from './trajectory.js';
 import { createProjection } from './projection.js';
+import { createMapLaunchpads } from './mapView.js';
 import { onMapClick } from './mapPicking.js';
 
 export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moonPosition = null) {
@@ -79,6 +80,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
   const project = createProjection(camera);
+  const launchpads = createMapLaunchpads(document.getElementById('map-layer'), project);
   const projection = new Vector3();
   const lookDir = new Vector3(0, 0, -1);
   let daylightStyle;
@@ -151,6 +153,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       attitude: snapshot.attitude,
       comY: snapshot.comY, rocketPosition: snapshot.position,
       dominantBody: snapshot.dominantBody,
+      launchSiteId: snapshot.selectedLaunchSiteId,
       vehicle: snapshot.vehicle,
       landed: snapshot.landed,
       thrust: (snapshot.liquidThrust ?? 0) + (snapshot.solidThrust ?? 0),
@@ -172,6 +175,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
     camera.updateMatrixWorld();
+    launchpads(mapActive, options.hudHidden, snapshot, cameraPosition, origin);
     remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
     renderer.render(scene, camera);
   }

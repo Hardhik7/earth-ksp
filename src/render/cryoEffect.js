@@ -79,7 +79,7 @@ export function createCryoEffect() {
   group.add(mist.mesh, ice.mesh);
   group.visible = false;
 
-  let vehicle, stage, liquidHardware, last = NaN, ignition = Infinity, awake = false;
+  let vehicle, stage, siteId, liquidHardware, last = NaN, ignition = Infinity, awake = false;
   let seed = 1337;
 
   function random() {
@@ -198,13 +198,14 @@ export function createCryoEffect() {
   function update(state, origin = state.position, camera = DEFAULT_CAMERA, mapActive = false, warp = 1, sunDirection) {
     if (!mist.limit && !ice.limit) return;
     const { time, attitude } = state;
-    if (vehicle !== state.vehicle || stage !== state.activeStage || time < last) {
+    if (vehicle !== state.vehicle || stage !== state.activeStage || siteId !== state.selectedLaunchSiteId || time < last) {
       if (awake) clear();
       last = NaN;
       ignition = Infinity;
       seed = 1337;
       vehicle = state.vehicle;
       stage = state.activeStage;
+      siteId = state.selectedLaunchSiteId;
       liquidHardware = hasLiquidHardware(vehicle, stage);
     }
     const rawDt = Number.isFinite(last) ? Math.max(0, time - last) : NaN;

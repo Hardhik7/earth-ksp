@@ -5,6 +5,7 @@ import { bodyRadius, bodyGM } from './bodies.js';
 import { EARTH_RADIUS } from './constants.js';
 import { stages } from '../rocket/parts.js';
 import { earthAngle, groundVelocity, rotateEarth } from './earthFrame.js';
+import { getLaunchSite, launchSiteAngle, launchSitePosition } from './launchSites.js';
 import { dot, length, sub, unit, vec } from './vectors.js';
 
 export const PAD_HEIGHT = 2;
@@ -13,27 +14,28 @@ export const PAD_ANCHOR = Object.freeze(vec(EARTH_RADIUS, 0, 0));
 export const ORBIT_ALTITUDE = 500_000;
 export const radialAttitude = Object.freeze({ x: Math.SQRT1_2, y: Math.SQRT1_2, z: 0, w: 0 });
 
-export function groundRadius(inertial, time = 0, body = 'earth') {
+export function groundRadius(inertial, time = 0, body = 'earth', launchSiteId) {
   if (body === 'moon') return bodyRadius(body);
-  const position = rotateEarth(inertial, -earthAngle(time));
+  const position = rotateEarth(inertial, -launchSiteAngle(launchSiteId, earthAngle(time)));
   const offset = sub(position, PAD_ANCHOR);
   return offset.x > -1 && Math.hypot(offset.y, offset.z) <= PAD_RADIUS
     ? (EARTH_RADIUS + PAD_HEIGHT) / unit(position).x
     : EARTH_RADIUS;
 }
 
-export function createState(orbit = false, vehicle = stages) {
+export function createState(orbit = false, vehicle = stages, launchSiteId) {
   vehicle = normalizeVehicle(vehicle);
+  const selectedLaunchSiteId = getLaunchSite(launchSiteId).id;
   const lunar = orbit === 'lunar-orbit';
   const dominantBody = lunar ? 'moon' : 'earth';
   const altitude = lunar ? 100_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
   const radius = bodyRadius(dominantBody) + altitude;
-  const position = vec(radius, 0, 0);
+  const position = orbit ? vec(radius, 0, 0) : launchSitePosition(selectedLaunchSiteId, 0, PAD_HEIGHT);
   const state = {
-    dominantBody, legsDeployed: false,
+    dominantBody, selectedLaunchSiteId, legsDeployed: false,
     position,
     velocity: orbit ? vec(0, 0, -Math.sqrt(bodyGM(dominantBody) / radius)) : groundVelocity(position, dominantBody),
-    attitude: radialAttitude,
+    attitude: orbit ? radialAttitude : launchAttitude(selectedLaunchSiteId),
     angularVelocity: vec(),
     vehicle,
     fuel: vehicle.map(stage => stage.tank.capacity),
@@ -58,10 +60,18 @@ export function createState(orbit = false, vehicle = stages) {
   initFeeds(state);
   Object.assign(state, massProperties(state));
   if (!orbit) {
-    state.position.x += supportDepth(state);
+    state.position = launchSitePosition(selectedLaunchSiteId, 0, PAD_HEIGHT + supportDepth(state));
     state.velocity = groundVelocity(state.position, dominantBody);
   }
   return state;
+}
+
+function launchAttitude(siteId) {
+  const halfAngle = launchSiteAngle(siteId) / 2;
+  if (halfAngle === 0) return radialAttitude;
+  const c = Math.cos(halfAngle) * Math.SQRT1_2;
+  const s = Math.sin(halfAngle) * Math.SQRT1_2;
+  return { x: c, y: c, z: -s, w: -s };
 }
 
 export function elevation(position, axis) {

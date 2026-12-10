@@ -21,15 +21,16 @@ import { propagateKepler } from './kepler.js';
 import { editNode, placeNode } from './maneuver.js';
 import { canopyArea, packStageIndex } from './recovery.js';
 import { altitudeOf, createState, elevation, groundRadius } from './state.js';
+import { getLaunchSite } from './launchSites.js';
 import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 
 const clamp01 = n => Math.max(0, Math.min(1, n));
-export function createSimulation(orbit = false, vehicle) {
-  return simulateFlight(createState(orbit, vehicle));
+export function createSimulation(orbit = false, vehicle, launchSiteId) {
+  return simulateFlight(createState(orbit, vehicle, launchSiteId));
 }
 
 export function simulateFlight(initialState) {
-  const state = { ...initialState, maxQ: 0, maneuver: null };
+  const state = { ...initialState, selectedLaunchSiteId: getLaunchSite(initialState.selectedLaunchSiteId).id, maxQ: 0, maneuver: null };
   const legacy = state.vehicle.some(stage => !stage.nodes);
   state.vehicle = normalizeVehicle(state.vehicle);
   if (!state.propellant) initFeeds(state);
@@ -69,7 +70,7 @@ export function simulateFlight(initialState) {
       state.legsDeployed = !state.legsDeployed;
       Object.assign(state, massProperties(state));
       if (state.landed) {
-        state.position = impactPosition(state.position, state.time, state.dominantBody, supportDepth(state));
+        state.position = impactPosition(state.position, state.time, state.dominantBody, supportDepth(state), state.selectedLaunchSiteId);
         state.velocity = groundVelocity(state.position, state.dominantBody);
       }
     }
@@ -95,7 +96,7 @@ export function simulateFlight(initialState) {
       fireNext(state);
       if (grounded) {
         state.landed = true;
-        state.position = impactPosition(state.position, state.time, state.dominantBody, supportDepth(state));
+        state.position = impactPosition(state.position, state.time, state.dominantBody, supportDepth(state), state.selectedLaunchSiteId);
         state.velocity = groundVelocity(state.position, state.dominantBody);
       }
       rails = null;
@@ -118,7 +119,7 @@ export function simulateFlight(initialState) {
       const slice = Math.min(PHYSICS_STEP, remaining);
       if (state.crashed) {
         if (state.mission.result === 'Crash') followGround(state, slice);
-        for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle);
+        for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle, state.selectedLaunchSiteId);
         state.time += slice;
         remaining -= slice;
         continue;
@@ -129,7 +130,7 @@ export function simulateFlight(initialState) {
         state.attitude = rotateLocal(state.attitude, state.angularVelocity, slice);
       } else {
         const flown = advanceFlight(state, slice, commands);
-        for (const debris of state.debris) advanceDebris(debris, flown, state.time, state.vehicle);
+        for (const debris of state.debris) advanceDebris(debris, flown, state.time, state.vehicle, state.selectedLaunchSiteId);
         state.time += flown;
         if (state.crashed) {
           breakApart();
@@ -198,7 +199,7 @@ export function simulateFlight(initialState) {
     Object.assign(state, propagateKepler(rails, end - rails.epoch));
     if (dt > 0) {
       state.angularVelocity = vec();
-      for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle);
+      for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle, state.selectedLaunchSiteId);
     }
     state.time = end;
     recordFlight(state);
@@ -219,7 +220,8 @@ export function simulateFlight(initialState) {
     const axis = rotate(thrustAxis, state.attitude);
     const relative = { position: { ...state.position }, velocity: { ...state.velocity }, dominantBody: state.dominantBody };
     const asl = altitudeOf(state.position, state.dominantBody);
-    const radarAltitude = length(state.position) - groundRadius(state.position, state.time, state.dominantBody) - supportDepth(state);
+    const radarAltitude = length(state.position) - groundRadius(state.position, state.time, state.dominantBody, state.selectedLaunchSiteId)
+      - supportDepth(state);
     const speed = length(state.velocity);
     const solidFuel = state.solids[i];
     const maxThrust = state.crashed ? 0 : poweredSegment(state, 1, Infinity, true).thrust;

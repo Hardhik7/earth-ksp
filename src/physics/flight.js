@@ -28,6 +28,7 @@ export function advanceFlight(state, dt, commands = {}) {
   const cheats = state.cheats ?? {};
   const infiniteFuel = Boolean(cheats.infiniteFuel);
   const gravMult = cheats.gravityMultiplier ?? 1;
+  const siteId = state.selectedLaunchSiteId;
   igniteOnThrottle(state);
   function split(duration, segment, epoch) {
     updateChute(state, 0);
@@ -57,7 +58,7 @@ export function advanceFlight(state, dt, commands = {}) {
       end = sample(duration);
     }
     const contact = contactTime(start, end, duration, sample, epoch, state.dominantBody,
-      (position, t) => supportDepth(state, position, attitudeAt(t)));
+      (position, t) => supportDepth(state, position, attitudeAt(t)), siteId);
     const final = contact === null ? end : sample(contact);
     const flown = contact ?? duration;
     const finalRate = rateAt(flown);
@@ -84,7 +85,7 @@ export function advanceFlight(state, dt, commands = {}) {
     const shiftedPosition = add(state.position, scale(rotate(thrustAxis, finalAttitude), state.comY - priorCenter));
     if (contact !== null && !state.crashed) {
       resolveContact(state, epoch + contact);
-      state.position = impactPosition(shiftedPosition, epoch + contact, state.dominantBody, supportDepth(state, shiftedPosition));
+      state.position = impactPosition(shiftedPosition, epoch + contact, state.dominantBody, supportDepth(state, shiftedPosition), siteId);
       if (state.landed) {
         state.angularVelocity = scale(state.angularVelocity, 0);
         state.velocity = groundVelocity(state.position, state.dominantBody);
@@ -119,7 +120,7 @@ export function advanceFlight(state, dt, commands = {}) {
       } else state.angularVelocity = scale(state.angularVelocity, 0);
       if (!infiniteFuel) segment.consume(duration);
       Object.assign(state, massProperties(state));
-      state.position = impactPosition(state.position, state.time + elapsed, state.dominantBody, supportDepth(state));
+      state.position = impactPosition(state.position, state.time + elapsed, state.dominantBody, supportDepth(state), siteId);
       followGround(state, duration);
     } else {
       elapsed += split(duration, segment, state.time + elapsed);

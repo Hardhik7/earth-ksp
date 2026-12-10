@@ -1,0 +1,19 @@
+.launch-site-select {
+  flex: none;
+  align-self: stretch;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #132831;
+  color: #dceee8;
+  font: inherit;
+  font-size: 11px;
+  pointer-events: auto;
+}
+.launch-site-select:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }
+.vab-launch-actions { display: flex; gap: 5px; }
+#mobile-site { white-space: nowrap; }
+
+@media (orientation: landscape) {
+  .vab-header { margin-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+}

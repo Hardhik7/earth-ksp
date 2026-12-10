@@ -34,9 +34,9 @@ export function createOrbitMap(project) {
   const apText = get('apsis-ap');
   const peText = get('apsis-pe');
 
-  return (map, { position }) => {
+  return (map, { position, landed }) => {
     setProperty(layer, 'hidden', !map.active);
-    setProperty(summary, 'hidden', !map.active);
+    setProperty(summary, 'hidden', !map.active || landed === true);
     setProperty(get('map-focus'), 'hidden', !map.active);
     encounterData(get('flight-encounter'), map.encounter);
     encounterData(get('planned-encounter'), map.node?.encounter);
@@ -55,8 +55,8 @@ export function createOrbitMap(project) {
     setProperty(ap, 'textContent', `Ap · ${apText.textContent}`);
     setProperty(pe, 'textContent', `Pe · ${peText.textContent}`);
     pin(ship, position);
-    pin(ap, orbit?.ap?.position && add(map.center, orbit.ap.position));
-    pin(pe, orbit?.pe.position && add(map.center, orbit.pe.position));
+    pin(ap, !landed && orbit?.ap?.altitude >= 0 && orbit.ap.position && add(map.center, orbit.ap.position));
+    pin(pe, !landed && orbit?.pe?.altitude >= 0 && orbit.pe.position && add(map.center, orbit.pe.position));
     pin(get('map-moon'), map.focus === 'Earth' || map.relative.dominantBody === 'earth' ? map.moon.position : null);
     pin(get('map-encounter'), map.encounter?.position);
     pin(get('node-encounter'), map.node?.encounter?.position);

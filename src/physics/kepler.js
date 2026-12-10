@@ -111,14 +111,15 @@ export function propagateKepler(input, duration) {
   return { position, velocity, dominantBody: state.dominantBody ?? 'earth' };
 }
 
-export const inboundCrossingTime = (state, radius) => radiusCrossingTime(state, radius, false);
+export const inboundCrossingTime = (state, radius, includeInterior = false) =>
+  radiusCrossingTime(state, radius, false, includeInterior);
 export const outboundCrossingTime = (state, radius) => radiusCrossingTime(state, radius, true);
 
-function radiusCrossingTime(input, boundaryRadius, outbound) {
+function radiusCrossingTime(input, boundaryRadius, outbound, includeInterior = false) {
   const state = input.relative ?? input;
   const coefficients = universalCoefficients(state);
   const { radius, alpha, a, b } = coefficients;
-  if (outbound ? radius > boundaryRadius : radius <= boundaryRadius) return 0;
+  if (outbound ? radius > boundaryRadius : !includeInterior && radius <= boundaryRadius) return 0;
 
   // In the half-angle variable u, radius minus the boundary is a quadratic
   // divided by (1 + alpha*u²). Select the root with the requested radial direction.

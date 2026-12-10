@@ -3,6 +3,7 @@ import { bodyGM, bodyRadius, moonAt } from '../physics/bodies.js';
 import { ATMOSPHERE_TOP, EARTH_GM, EARTH_RADIUS, MOON_GM, MOON_RADIUS, MOON_SOI } from '../physics/constants.js';
 import { earthAngle, groundVelocity, localFrame, rotateEarth } from '../physics/earthFrame.js';
 import { followGround } from '../physics/flight.js';
+import { getLaunchSite, launchSitePosition } from '../physics/launchSites.js';
 import { PAD_HEIGHT, radialAttitude } from '../physics/state.js';
 import { add, cross, dot, length, scale, sub, unit, vec } from '../physics/vectors.js';
 
@@ -52,11 +53,12 @@ export function latLonToPosition(body, altitudeMeters, latDeg, lonDeg, time = 0)
 }
 
 /** Generate target state fields for a named God Mode teleport preset. */
-export function buildPresetState(presetId, time = 0, sunDirection = DEFAULT_SUN) {
+export function buildPresetState(presetId, time = 0, sunDirection = DEFAULT_SUN, launchSiteId) {
   if (presetId === 'launchpad') {
-    const position = latLonToPosition('earth', PAD_HEIGHT, 0, 0, time);
+    const position = launchSitePosition(launchSiteId, earthAngle(time), PAD_HEIGHT);
     return {
       dominantBody: 'earth',
+      selectedLaunchSiteId: getLaunchSite(launchSiteId).id,
       position,
       velocity: groundVelocity(position, 'earth'),
       attitude: attitudeFromAxis(unit(position)),
@@ -211,6 +213,7 @@ export function buildCameraTeleport(freeCamPos, time = 0) {
 /** Apply a teleport state patch to an active simulation state. */
 export function applyTeleport(state, patch) {
   state.dominantBody = patch.dominantBody;
+  if (patch.selectedLaunchSiteId) state.selectedLaunchSiteId = patch.selectedLaunchSiteId;
   state.position = { ...patch.position };
   state.velocity = { ...patch.velocity };
   state.attitude = { ...patch.attitude };
