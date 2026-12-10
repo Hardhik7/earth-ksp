@@ -3,13 +3,79 @@ import assert from 'node:assert/strict';
 import { createMultiplayer } from '../src/net/multiplayer.js';
 import { blueprint, decodeState, encodeState, revision, validParts } from '../src/net/protocol.js';
 import { synced, interpolate, syncForward } from '../src/net/subspace.js';
-import { normalizeRoom } from '../src/net/transport.js';
+import { normalizeRoom, openTransport } from '../src/net/transport.js';
 import { createSimulation } from '../src/physics/simulation.js';
 import { presets } from '../src/rocket/builder.js';
 import { compileCraft } from '../src/rocket/assembly.js';
 import { Scene } from 'three';
 import { createRemoteCrafts } from '../src/render/remoteCrafts.js';
 import { ATMOSPHERE_TOP } from '../src/physics/constants.js';
+
+function stubWebRtc(t) {
+  const original = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class {};
+  t.after(() => {
+    if (original) globalThis.RTCPeerConnection = original;
+    else delete globalThis.RTCPeerConnection;
+  });
+}
+
+test('online rooms use curated Nostr relays and fetched ICE servers', async t => {
+  stubWebRtc(t);
+  const {mock} = t;
+  const turnApiUrl = 'https://turn.example.test/ice';
+  const iceServers = [{urls: 'stun:stun.example.test'}, {
+    urls: ['turn:turn.example.test?transport=udp', 'turns:turn.example.test?transport=tcp'],
+    username: 'pilot', credential: 'temporary-token',
+  }];
+  const request = mock.method(globalThis, 'fetch', async () => ({ok: true, json: async () => ({iceServers})}));
+  let roomError;
+  const joinRoom = mock.fn(() => ({
+    onError(handler) { roomError = handler; },
+    makeAction: () => ({onMessage() {}}),
+    getSelf: async () => ({peerId: 'pilot'}),
+    onPeerLeave() {},
+    onPeerJoin() {},
+  }));
+  const transport = await openTransport('online', 'orb', {turnApiUrl, loadTrystero: async () => ({joinRoom})});
+  const [config, code] = joinRoom.mock.calls[0].arguments;
+  assert.equal(code, 'ORB');
+  assert.deepEqual(config.relayConfig.urls, [
+    'wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.snort.social',
+  ]);
+  assert.ok(config.relayConfig.urls.every(url => new URL(url).hostname !== 'nostr-pub.wellorder.net'));
+  assert.deepEqual(config.rtcConfig, {iceServers});
+  assert.equal(config.turnConfig, undefined);
+  assert.equal(request.mock.calls[0].arguments[0], turnApiUrl);
+  const error = mock.fn();
+  transport.start({error});
+  roomError({code: 'peer-connect-failed'});
+  assert.match(error.mock.calls[0].arguments[0], /Could not connect to a peer/);
+});
+
+test('online rooms retain default STUN when the TURN response times out', async t => {
+  stubWebRtc(t);
+  const {mock} = t;
+  mock.timers.enable({apis: ['setTimeout']});
+  const request = mock.method(globalThis, 'fetch', async (_url, {signal}) => ({
+    ok: true,
+    json: () => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+    }),
+  }));
+  const joinRoom = mock.fn(() => ({onError() {}, makeAction() {}, getSelf: async () => ({peerId: 'pilot'})}));
+  const joining = openTransport('online', 'orb', {
+    turnApiUrl: 'https://turn.example.test/ice', loadTrystero: async () => ({joinRoom}),
+  });
+  await Promise.resolve();
+  const signal = request.mock.calls[0].arguments[1].signal;
+  mock.timers.tick(3499);
+  assert.equal(signal.aborted, false);
+  mock.timers.tick(1);
+  await joining;
+  assert.equal(signal.aborted, true);
+  assert.equal(joinRoom.mock.calls[0].arguments[0].rtcConfig, undefined);
+});
 
 function network() {
   const rooms = new Map(), queue = [], sent = [];

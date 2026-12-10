@@ -64,9 +64,11 @@ export function createMultiplayerUi(mp, getSimulation) {
       if (create) field('code').value = 'ORBIT-' + (1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000);
       const code = normalizeRoom(field('code').value);
       field('code').value = code;
-      status.textContent = 'Opening room…';
-      mp.connect(await openTransport(field('mode').value, code));
-      status.textContent = 'Room ' + code;
+      const mode = field('mode').value;
+      status.textContent = mode === 'online' ? 'Connecting to online room…' : 'Opening room…';
+      mp.connect(await openTransport(mode, code));
+      status.textContent = mp.error || 'Room ' + code;
+      mp.error = '';
     } catch (e) { status.textContent = e.message; }
     finally { busy = false; controls(); }
   }
@@ -74,6 +76,7 @@ export function createMultiplayerUi(mp, getSimulation) {
   button('join').onclick = () => join(false);
   function leave() {
     mp.disconnect();
+    mp.error = '';
     status.textContent = 'Disconnected';
     rows.clear(); list.replaceChildren();
     controls();
