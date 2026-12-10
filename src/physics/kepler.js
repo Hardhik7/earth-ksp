@@ -2,7 +2,7 @@ import { add, dot, length, scale } from './vectors.js';
 
 import { bodyGM } from './bodies.js';
 
-function stumpff(z) {
+function stumpff(z, out) {
   if (Math.abs(z) < 0.1) {
     let c = 0.5, s = 1 / 6, termC = c, termS = s;
     for (let k = 1; k <= 7; k++) {
@@ -11,12 +11,13 @@ function stumpff(z) {
       c += termC;
       s += termS;
     }
-    return [c, s];
+    out.c = c;
+    out.s = s;
+    return;
   }
   const x = Math.sqrt(Math.abs(z));
-  return z > 0
-    ? [2 * Math.sin(x / 2) ** 2 / z, (1 - Math.sin(x) / x) / z]
-    : [2 * Math.sinh(x / 2) ** 2 / -z, (Math.sinh(x) / x - 1) / -z];
+  out.c = z > 0 ? 2 * Math.sin(x / 2) ** 2 / z : 2 * Math.sinh(x / 2) ** 2 / -z;
+  out.s = z > 0 ? (1 - Math.sin(x) / x) / z : (Math.sinh(x) / x - 1) / -z;
 }
 
 function universalCoefficients({ position, velocity, dominantBody }) {
@@ -27,13 +28,19 @@ function universalCoefficients({ position, velocity, dominantBody }) {
   return { radius, alpha, rootMu, b: dot(position, velocity) / rootMu, a: 1 - alpha * radius };
 }
 
-function universalTerms(chi, { radius, alpha, a, b, rootMu }) {
+function universalTerms(chi, { radius, alpha, a, b, rootMu }, out = {}) {
   const z = alpha * chi ** 2;
-  const [c, s] = stumpff(z);
+  stumpff(z, out);
+  const { c, s } = out;
   const u1 = chi * (1 - z * s);
   const u2 = chi ** 2 * c;
   const u3 = chi ** 3 * s;
-  return { u1, u2, u3, time: (radius * chi + b * u2 + a * u3) / rootMu, r: radius + b * u1 + a * u2 };
+  out.u1 = u1;
+  out.u2 = u2;
+  out.u3 = u3;
+  out.time = (radius * chi + b * u2 + a * u3) / rootMu;
+  out.r = radius + b * u1 + a * u2;
+  return out;
 }
 
 // Universal anomaly distributes samples around periapsis and gives each point
@@ -56,10 +63,16 @@ export function keplerArc(input, bound, outerRadius) {
     }
     end = high;
   }
-  return fraction => {
-    const { u1, u2, time } = universalTerms(end * fraction, coefficients);
+  const terms = {};
+  return (fraction, out = { position: {} }) => {
+    const { u1, u2, time } = universalTerms(end * fraction, coefficients, terms);
     const g = (radius * u1 + b * u2) / rootMu;
-    return { position: add(scale(state.position, 1 - u2 / radius), scale(state.velocity, g)), time };
+    const f = 1 - u2 / radius;
+    out.position.x = state.position.x * f + state.velocity.x * g;
+    out.position.y = state.position.y * f + state.velocity.y * g;
+    out.position.z = state.position.z * f + state.velocity.z * g;
+    out.time = time;
+    return out;
   };
 }
 

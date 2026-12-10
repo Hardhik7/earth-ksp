@@ -44,9 +44,12 @@ function mapArc(state, orbit, outer, center, limit) {
       else low = mid;
     }
   }
-  return fraction => {
-    const point = arc(fraction * end);
-    return { position: add(point.position, center), time: point.time };
+  return (fraction, out) => {
+    const point = arc(fraction * end, out);
+    point.position.x += center.x;
+    point.position.y += center.y;
+    point.position.z += center.z;
+    return point;
   };
 }
 
@@ -66,17 +69,31 @@ function makeLine(scene, count, color, dashed) {
   return (points, origin) => {
     line.visible = ghost.visible = Boolean(points);
     if (!points) return;
-    for (const [i, p] of points.entries()) vertices.setXYZ(i, p.x - origin.x, p.y - origin.y, p.z - origin.z);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      vertices.setXYZ(i, p.x - origin.x, p.y - origin.y, p.z - origin.z);
+    }
     vertices.needsUpdate = true;
   };
 }
 
-const sample = (arc, count) => Array.from({ length: count }, (_, i) => arc(i / (count - 1)).position);
+function sampler(count) {
+  const points = Array.from({ length: count }, () => vec());
+  const result = { position: null };
+  return arc => {
+    for (let i = 0; i < count; i++) {
+      result.position = points[i];
+      arc(i / (count - 1), result);
+    }
+    return points;
+  };
+}
 
 export function createTrajectory(scene) {
   const current = makeLine(scene, 385, 0x83eadb, false);
   const predicted = makeLine(scene, 192, 0xffbf75, true);
   const marker = createNodeMarker(scene);
+  const sampleCurrent = sampler(385), samplePredicted = sampler(192);
   let arc, points, epoch, closed;
 
   function draw(map, snapshot, markerScale, origin = snapshot.position) {
@@ -84,12 +101,12 @@ export function createTrajectory(scene) {
     closed = orbit?.bound;
     arc = orbit && mapArc(map.relative, orbit, openRadius, map.center,
       (map.encounter?.epoch ?? Infinity) - snapshot.time);
-    points = arc && sample(arc, 385);
+    points = arc && sampleCurrent(arc);
     epoch = snapshot.time;
     current(points, origin);
     const burnArc = node?.predicted && mapArc(node.postBurn, node.predicted, openRadius, map.center,
       (node.encounter?.epoch ?? Infinity) - node.epoch);
-    predicted(burnArc && sample(burnArc, 192), origin);
+    predicted(burnArc && samplePredicted(burnArc), origin);
     marker(node && { position: add(map.center, node.position) }, origin, markerScale);
   }
 

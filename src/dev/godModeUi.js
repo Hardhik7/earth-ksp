@@ -1,3 +1,4 @@
+import { setProperty, setAttribute } from '../ui/dom.js';
 import { GOD_PRESETS, GRAVITY_MULTIPLIERS } from './godMode.js';
 import { SIDEREAL_DAY } from '../physics/constants.js';
 import './godMode.css';
@@ -147,21 +148,21 @@ export function createGodModeUi(container, handlers) {
   closeBtn.addEventListener('click', () => setOpen(false));
 
   function sync(cheats, simTime, freeCamActive, freeCamSpeedLabel) {
-    fuelCheck.checked = Boolean(cheats.infiniteFuel);
-    unbreakCheck.checked = Boolean(cheats.unbreakable);
-    freezeCheck.checked = Boolean(cheats.freezePhysics);
+    setProperty(fuelCheck, 'checked', Boolean(cheats.infiniteFuel));
+    setProperty(unbreakCheck, 'checked', Boolean(cheats.unbreakable));
+    setProperty(freezeCheck, 'checked', Boolean(cheats.freezePhysics));
     for (const { mult, btn } of gravButtons) {
-      btn.setAttribute('aria-pressed', String(cheats.gravityMultiplier === mult));
+      setAttribute(btn, 'aria-pressed', cheats.gravityMultiplier === mult);
     }
     const modTime = ((simTime % SIDEREAL_DAY) + SIDEREAL_DAY) % SIDEREAL_DAY;
     lastSliderTime = modTime;
-    if (document.activeElement !== timeSlider) timeSlider.value = String(Math.round(modTime));
-    freeCamBtn.setAttribute('aria-pressed', String(freeCamActive));
-    tpCraftBtn.disabled = !freeCamActive;
+    if (document.activeElement !== timeSlider) setProperty(timeSlider, 'value', String(Math.round(modTime)));
+    setAttribute(freeCamBtn, 'aria-pressed', freeCamActive);
+    setProperty(tpCraftBtn, 'disabled', !freeCamActive);
     if (freeCamPill) {
-      freeCamPill.hidden = !freeCamActive;
+      setProperty(freeCamPill, 'hidden', !freeCamActive);
       if (freeCamActive) {
-        freeCamPill.textContent = `FREE CAM · ${freeCamSpeedLabel} · Shift 8× · Scroll Speed · F8 Exit`;
+        setProperty(freeCamPill, 'textContent', `FREE CAM · ${freeCamSpeedLabel} · Shift 8× · Scroll Speed · F8 Exit`);
       }
     }
   }

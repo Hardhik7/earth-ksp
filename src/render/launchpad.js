@@ -70,6 +70,7 @@ export function createLaunchpad() {
   towerLight.visible = false;
   group.add(towerLight);
 
+  const padLights = [...floodSpots, towerLight];
   const plumeLight = new PointLight(0xff942e, 0, 155, 1.25);
   plumeLight.visible = false;
 
@@ -94,7 +95,10 @@ export function createLaunchpad() {
     const landed = flight?.landed ?? true;
     const dominantBody = flight?.dominantBody ?? 'earth';
     const altitude = flight?.altitude ?? Math.max(0, length(origin) - length(PAD_ANCHOR));
-    group.visible = !flight?.mapActive && Math.max(altitude, flight?.cameraAltitude ?? 0) <= 35_000;
+    const eye = flight?.cameraPosition ?? origin;
+    group.visible = dominantBody === 'earth' && !flight?.mapActive &&
+      Math.max(altitude, flight?.cameraAltitude ?? 0) <= 35_000 &&
+      Math.hypot(eye.x - anchor.x, eye.y - anchor.y, eye.z - anchor.z) <= 35_000;
 
     if (prevTime === null || time < prevTime || (time === 0 && landed && thrust === 0)) {
       reset();
@@ -103,6 +107,11 @@ export function createLaunchpad() {
     if (!ignited && (thrust > 0 || !landed)) {
       ignited = true;
       ignitionTime = time;
+    }
+    if (!group.visible) {
+      plumeLight.visible = false;
+      lastPlume = lastFlood = plumeLight.intensity = 0;
+      return;
     }
     const retractElapsed = ignited ? Math.max(0, time - ignitionTime) : 0;
     let maxRetract = 0;
@@ -124,10 +133,10 @@ export function createLaunchpad() {
     floodSpots[1].intensity = 42 * floodScale;
     floodSpots[2].intensity = 38 * floodScale;
     towerLight.intensity = 28 * floodScale;
-    for (const light of [...floodSpots, towerLight]) light.visible = light.intensity > 0.05;
+    for (const light of padLights) light.visible = light.intensity > 0.05;
     mats.lampLens.emissiveIntensity = 1.6 * floodScale;
     mats.beacon.emissiveIntensity = (0.35 + 1.45 * nightFactor) * (0.72 + 0.28 * Math.sin(time * 2.6));
-    if (group.visible) complex.update(nightFactor);
+    complex.update(nightFactor);
 
     const plume = computePlumeLightParams({ thrust, altitude, time, burnAge: retractElapsed });
     lastPlume = plume.intensity;
@@ -146,6 +155,7 @@ export function createLaunchpad() {
   }
 
   function dispose() {
+    complex.group.removeFromParent();
     group.traverse(item => item.geometry?.dispose());
     for (const mat of Object.values(mats)) mat.dispose();
     complex.dispose();

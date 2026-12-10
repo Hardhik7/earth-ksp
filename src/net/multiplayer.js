@@ -1,7 +1,7 @@
 import { blueprint, decodeState, encodeState, revision, validParts } from './protocol.js';
-import { interpolate, synced, syncForward } from './subspace.js';
+import { interpolate, peerInSubspace, PEER_TIMEOUT_MS, syncForward } from './subspace.js';
 
-export function createMultiplayer() {
+export function createMultiplayer(clock = () => performance.now()) {
   let wire, last, craft, packet, lastSent = -Infinity, targetId;
   let callsign = 'Pilot';
   const peers = new Map();
@@ -47,6 +47,7 @@ export function createMultiplayer() {
             while (peer.samples.length > 2 && (state.simTime - peer.samples[1].simTime > 2.5
               || peer.samples.length > 128)) peer.samples.shift();
             peer.state = state;
+            peer.receivedAt = clock();
           }
         },
         error(message) { if (active()) api.error = message; },
@@ -78,9 +79,16 @@ export function createMultiplayer() {
     roster(time) {
       const rows = [];
       for (const [id, peer] of peers) {
+        const ageMs = clock() - peer.receivedAt;
+        if (peer.state && ageMs >= PEER_TIMEOUT_MS) {
+          // The transport can still be connected. Keep its blueprint so the
+          // next ordinary state packet can bring the craft back immediately.
+          peer.state = peer.samples = null;
+          if (targetId === id) targetId = null;
+        }
         const state = peer.state;
         if (!state) { rows.push({peerId:id, idle:true}); continue; }
-        const live = synced(time, state.simTime);
+        const live = peerInSubspace(time, state, ageMs);
         if ((!live || state.crashed) && targetId === id) targetId = null;
         let sample = state;
         if (live) {
@@ -95,12 +103,14 @@ export function createMultiplayer() {
       return rows;
     },
     target(id, time) {
-      const peer = peers.get(id)?.state;
-      targetId = targetId !== id && peer && !peer.crashed && synced(time, peer.simTime) ? id : null;
+      const peer = peers.get(id);
+      targetId = targetId !== id && peer?.state && !peer.state.crashed &&
+        peerInSubspace(time, peer.state, clock() - peer.receivedAt) ? id : null;
     },
     sync(id, simulation) {
-      const state = peers.get(id)?.state;
-      return state ? syncForward(simulation, state.simTime) : 'Peer has left flight.';
+      const peer = peers.get(id);
+      return peer?.state && clock() - peer.receivedAt < PEER_TIMEOUT_MS
+        ? syncForward(simulation, peer.state.simTime) : 'Peer has left flight.';
     },
   };
   function reset() { last = craft = packet = null; lastSent = -Infinity; }

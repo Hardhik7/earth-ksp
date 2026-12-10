@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { computeHeatingIntensity, dynamicPressure } from '../physics/atmosphere.js';
 import { surfaceVelocity } from '../physics/earthFrame.js';
-import { length, rotate, unit, vec } from '../physics/vectors.js';
+import { length } from '../physics/vectors.js';
 import {
   computeVehicleExtent, createConformalMirror,
   stageHeatingShell, syncConformalMirror,
@@ -68,7 +68,7 @@ export function createPlasmaEffect() {
   const sparks = createPlasmaSparks();
   group.add(plasmaLight, sparks.mesh);
 
-  const flowVec = new Vector3();
+  const flowVec = new Vector3(), airWorld = new Vector3();
   let conformalContainer = null;
   let mirrorPairs = null;
   let fallbackViews = [];
@@ -146,12 +146,12 @@ export function createPlasmaEffect() {
     const ablationBoost = computeAblationBoost(state, dt);
 
     const { x, y, z, w } = state.attitude;
-    const attitude = { x, y, z, w };
     group.position.set(0, 0, 0);
     group.quaternion.set(x, y, z, w).normalize();
     sparks.mesh.quaternion.copy(group.quaternion).invert();
 
-    const airWorld = speed > 1e-4 ? unit(surfVel) : vec(0, 1, 0);
+    if (speed > 1e-4) airWorld.copy(surfVel).normalize();
+    else airWorld.set(0, 1, 0);
     const plasmaVisible = intensity > 0.004;
 
     if (!plasmaVisible) {
@@ -169,8 +169,7 @@ export function createPlasmaEffect() {
       return;
     }
 
-    const airLocal = rotate(airWorld, { x: -x, y: -y, z: -z, w });
-    flowVec.set(airLocal.x, airLocal.y, airLocal.z);
+    flowVec.copy(airWorld).applyQuaternion(sparks.mesh.quaternion);
     if (flowVec.lengthSq() > 1e-8) flowVec.normalize();
     else flowVec.set(0, 1, 0);
 
@@ -191,8 +190,8 @@ export function createPlasmaEffect() {
 
     sparks.update(state, {
       airWorld,
-      flowLocal: { x: flowVec.x, y: flowVec.y, z: flowVec.z },
-      attitude,
+      flowLocal: flowVec,
+      attitude: state.attitude,
       radius,
       height,
       intensity,

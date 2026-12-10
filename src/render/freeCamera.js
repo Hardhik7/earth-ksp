@@ -16,18 +16,24 @@ export function formatFreeCamSpeed(speed) {
   return `${speed.toFixed(1)} m/s`;
 }
 
-export function localUpAt(pos, moonPos = null) {
+export function localUpAt(pos, moonPos = null, out = new Vector3()) {
   const [px, py, pz] = pos;
   if (moonPos) {
     const mx = px - moonPos.x;
     const my = py - moonPos.y;
     const mz = pz - moonPos.z;
     const mDist = Math.hypot(mx, my, mz);
-    if (mDist > 1e-6 && mDist < MOON_SOI) return new Vector3(mx / mDist, my / mDist, mz / mDist);
+    if (mDist > 1e-6 && mDist < MOON_SOI) return out.set(mx / mDist, my / mDist, mz / mDist);
   }
   const eDist = Math.hypot(px, py, pz);
-  if (eDist > 1e-6 && eDist < EARTH_RADIUS * 12) return new Vector3(px / eDist, py / eDist, pz / eDist);
-  return new Vector3(0, 1, 0);
+  if (eDist > 1e-6 && eDist < EARTH_RADIUS * 12) return out.set(px / eDist, py / eDist, pz / eDist);
+  return out.set(0, 1, 0);
+}
+
+function movementScratch() {
+  const look = new Vector3(), up = new Vector3();
+  return { look, up, right: new Vector3(), forward: new Vector3(),
+    strafeRight: new Vector3(), move: new Vector3(), result: { look, up } };
 }
 
 /**
@@ -37,25 +43,25 @@ export function localUpAt(pos, moonPos = null) {
  * @param {number} dt
  * @param {{ x: number, y: number, z: number } | null} moonPos
  */
-export function computeFreeCamStep(state, input, dt, moonPos = null) {
+export function computeFreeCamStep(state, input, dt, moonPos = null, scratch = movementScratch()) {
   const safePitch = clamp(state.pitch, -FREE_CAM_MAX_PITCH, FREE_CAM_MAX_PITCH);
   state.pitch = safePitch;
-  const upVec = localUpAt(state.position, moonPos);
-  const { right, up, forward } = buildOrbitBasis(upVec);
+  const { right, up, forward, look, strafeRight, move } = scratch;
+  localUpAt(state.position, moonPos, up);
+  buildOrbitBasis(up, right, forward, up);
 
   const cosP = Math.cos(safePitch);
   const sinP = Math.sin(safePitch);
   const cosY = Math.cos(state.yaw);
   const sinY = Math.sin(state.yaw);
 
-  const look = new Vector3()
-    .copy(right).multiplyScalar(cosP * cosY)
+  look.copy(right).multiplyScalar(cosP * cosY)
     .addScaledVector(forward, cosP * sinY)
     .addScaledVector(up, sinP)
     .normalize();
-  const strafeRight = new Vector3().crossVectors(look, up).normalize();
+  strafeRight.crossVectors(look, up).normalize();
 
-  const move = new Vector3()
+  move.set(0, 0, 0)
     .addScaledVector(look, input.forward ?? 0)
     .addScaledVector(strafeRight, input.strafe ?? 0)
     .addScaledVector(up, input.up ?? 0);
@@ -93,7 +99,7 @@ export function computeFreeCamStep(state, input, dt, moonPos = null) {
     }
   }
 
-  return { look, up };
+  return scratch.result;
 }
 
 const isTypingTarget = target => {
@@ -109,6 +115,7 @@ export function createFreeCamera(canvas, isBlocked = () => false) {
     pitch: 0,
     speed: 50,
   };
+  const scratch = movementScratch();
   const pressed = new Set();
   let drag = null;
 
@@ -189,7 +196,7 @@ export function createFreeCamera(canvas, isBlocked = () => false) {
       up: Number(pressed.has('KeyE') || pressed.has('Space')) - Number(pressed.has('KeyQ') || pressed.has('ControlLeft') || pressed.has('ControlRight')),
       boost: pressed.has('ShiftLeft') || pressed.has('ShiftRight'),
     };
-    const { look, up } = computeFreeCamStep(state, input, Math.min(Math.max(dt, 0), 0.1), moonPos);
+    const { look, up } = computeFreeCamStep(state, input, Math.min(Math.max(dt, 0), 0.1), moonPos, scratch);
     camera.position.set(0, 0, 0);
     camera.up.copy(up);
     camera.lookAt(look);

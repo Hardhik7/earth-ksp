@@ -24,25 +24,22 @@ export function smoothstep(edge0, edge1, x) {
  * Computes cancellation-free 64-bit camera metrics relative to Earth's center
  * so GPU float32 ray-sphere intersections stay exact down to sea level.
  */
-export function computeCameraMetrics(cameraPosition) {
+export function computeCameraMetrics(cameraPosition, out = { up: {} }) {
   const radius = Math.hypot(cameraPosition.x, cameraPosition.y, cameraPosition.z);
   const safeRadius = Math.max(radius, 1);
   const altitude = Math.max(0, radius - EARTH_RADIUS);
   const altNorm = altitude / EARTH_RADIUS;
   const rNorm = 1 + altNorm;
-  return {
-    radius,
-    altitude,
-    altNorm,
-    up: {
-      x: cameraPosition.x / safeRadius,
-      y: cameraPosition.y / safeRadius,
-      z: cameraPosition.z / safeRadius,
-    },
-    cEarth: altNorm * (2 + altNorm),
-    cCloud: (rNorm - CLOUD_RADIUS_NORM) * (rNorm + CLOUD_RADIUS_NORM),
-    cAtmo: (rNorm - ATMO_RADIUS_NORM) * (rNorm + ATMO_RADIUS_NORM),
-  };
+  out.radius = radius;
+  out.altitude = altitude;
+  out.altNorm = altNorm;
+  out.up.x = cameraPosition.x / safeRadius;
+  out.up.y = cameraPosition.y / safeRadius;
+  out.up.z = cameraPosition.z / safeRadius;
+  out.cEarth = altNorm * (2 + altNorm);
+  out.cCloud = (rNorm - CLOUD_RADIUS_NORM) * (rNorm + CLOUD_RADIUS_NORM);
+  out.cAtmo = (rNorm - ATMO_RADIUS_NORM) * (rNorm + ATMO_RADIUS_NORM);
+  return out;
 }
 
 /**

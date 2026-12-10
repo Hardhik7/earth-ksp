@@ -81,9 +81,10 @@ export function createEarth(scene, sunDirection) {
   const pad = createLaunchpad();
   scene.add(pad.group, pad.plumeLight);
 
+  const metrics = { up: {} };
   function update(cameraPosition, origin, time, nextSun, flight = null) {
     const angle = earthAngle(time);
-    const metrics = computeCameraMetrics(cameraPosition);
+    computeCameraMetrics(cameraPosition, metrics);
     if (nextSun) sun.copy(nextSun).normalize();
 
     material.uniforms.uCameraUp.value.set(metrics.up.x, metrics.up.y, metrics.up.z);
@@ -112,6 +113,7 @@ export function createEarth(scene, sunDirection) {
     material.uniforms.uTerrainMap.value?.dispose();
     material.uniforms.uNightMap.value?.dispose();
     material.uniforms.uSpecularMap.value?.dispose();
+    surface.dispose();
     material.dispose();
     clouds.dispose();
     atmosphere.dispose();

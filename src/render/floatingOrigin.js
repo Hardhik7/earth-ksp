@@ -1,6 +1,3 @@
-import { sub } from '../physics/vectors.js';
-
 export function placeRelative(object, anchor, origin) {
-  const { x, y, z } = sub(anchor, origin);
-  object.position.set(x, y, z);
+  object.position.set(anchor.x - origin.x, anchor.y - origin.y, anchor.z - origin.z);
 }

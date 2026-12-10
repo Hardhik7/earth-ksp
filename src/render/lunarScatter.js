@@ -250,6 +250,7 @@ export function createLunarScatter(scene, sun) {
 
   update.dispose = () => {
     scene.remove(mesh);
+    mesh.dispose();
     geometry.dispose();
     material.dispose();
   };

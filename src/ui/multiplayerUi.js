@@ -1,3 +1,4 @@
+import { setProperty } from './dom.js';
 import { bodyRadius, moonAt } from '../physics/bodies.js';
 import { length, sub } from '../physics/vectors.js';
 import { normalizeRoom, openTransport } from '../net/transport.js';
@@ -101,23 +102,23 @@ export function createMultiplayerUi(mp, getSimulation) {
   return (peers, now) => {
     if (now-lastPaint < 180) return;
     lastPaint = now;
-    pill.textContent = mp.connected ? 'MP · ' + mp.count : 'MP';
+    setProperty(pill, 'textContent', mp.connected ? 'MP · ' + mp.count : 'MP');
     if (panel.hidden) return;
-    if (mp.error) { status.textContent = mp.error; mp.error = ''; }
+    if (mp.error) { setProperty(status, 'textContent', mp.error); mp.error = ''; }
     const live = new Set(peers.map(p => p.peerId));
     for (const [id, entry] of rows) if (!live.has(id)) { entry.row.remove(); rows.delete(id); }
     for (const p of peers) {
       const {name, detail, sync, target} = rowFor(p.peerId);
-      name.textContent = p.callsign || 'Pilot';
-      sync.hidden = p.idle || p.offset <= 2.5;
-      target.hidden = !p.synced || p.crashed;
-      target.textContent = mp.targetId === p.peerId ? 'Untarget' : 'Target';
-      if (p.idle) { detail.textContent = 'Awaiting flight'; continue; }
+      setProperty(name, 'textContent', p.callsign || 'Pilot');
+      setProperty(sync, 'hidden', p.idle || p.offset <= 2.5);
+      setProperty(target, 'hidden', !p.synced || p.crashed);
+      setProperty(target, 'textContent', mp.targetId === p.peerId ? 'Untarget' : 'Target');
+      if (p.idle) { setProperty(detail, 'textContent', 'Awaiting flight'); continue; }
       const lunar = p.soi === 'moon';
       const pos = lunar ? sub(p.position, moonAt(p.synced ? p.simTime - p.offset : p.simTime).position) : p.position;
       const altitude = (length(pos)-bodyRadius(p.soi))/1000;
-      detail.textContent = (lunar ? 'Moon' : 'Earth') + ' · ' + altitude.toFixed(1) + ' km · '
-        + (p.synced ? 'Synced' : offsetText(p.offset));
+      setProperty(detail, 'textContent', (lunar ? 'Moon' : 'Earth') + ' · ' + altitude.toFixed(1) + ' km · '
+        + (p.synced ? 'Synced' : offsetText(p.offset)));
     }
   };
 }

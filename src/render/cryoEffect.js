@@ -198,7 +198,7 @@ export function createCryoEffect() {
   function update(state, origin = state.position, camera = DEFAULT_CAMERA, mapActive = false, warp = 1, sunDirection) {
     const { time, attitude } = state;
     if (vehicle !== state.vehicle || stage !== state.activeStage || time < last) {
-      clear();
+      if (awake) clear();
       last = NaN;
       ignition = Infinity;
       seed = 1337;
@@ -209,7 +209,10 @@ export function createCryoEffect() {
     const rawDt = Number.isFinite(last) ? Math.max(0, time - last) : NaN;
     last = time;
     const altitude = state.telemetry?.altitude ?? Infinity;
-    if (altitude > MAX_ALTITUDE || mapActive || warp > RAILS_WARP_THRESHOLD
+    const eye = camera ?? DEFAULT_CAMERA;
+    const distance = Math.hypot(state.position.x - origin.x - eye.x,
+      state.position.y - origin.y - eye.y, state.position.z - origin.z - eye.z);
+    if (altitude > MAX_ALTITUDE || distance > MAX_ALTITUDE || mapActive || warp > RAILS_WARP_THRESHOLD
       || !liquidHardware || state.crashed || state.dominantBody === 'moon') {
       if (awake) clear();
       return;

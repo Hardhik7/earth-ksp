@@ -121,7 +121,15 @@ export function syncConformalMirror(pairs) {
   }
 }
 
+const extentCache = new WeakMap();
+
 export function computeVehicleExtent(vehicle, activeStage = 0) {
+  let stages = extentCache.get(vehicle);
+  if (!stages) {
+    stages = [];
+    extentCache.set(vehicle, stages);
+  }
+  if (stages[activeStage]) return stages[activeStage];
   let height = 0;
   let radius = 0.5;
   for (let i = activeStage; i < vehicle.length; i++) {
@@ -132,7 +140,7 @@ export function computeVehicleExtent(vehicle, activeStage = 0) {
     for (const p of stage.nodes) radius = Math.max(radius, Math.hypot(p.x, p.z) + p.diameter / 2);
   }
   const safeHeight = Math.max(1, height);
-  return { centerY: safeHeight * 0.5, radius, height: safeHeight };
+  return stages[activeStage] = { centerY: safeHeight * 0.5, radius, height: safeHeight };
 }
 
 export function buildActiveHullPrimitives(vehicle, activeStage = 0) {

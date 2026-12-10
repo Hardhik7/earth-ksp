@@ -1,3 +1,4 @@
+import { setProperty } from './dom.js';
 import { burnBudget } from '../rocket/budget.js';
 import { feedGauge } from '../rocket/feeds.js';
 import { operatingGroups, stagingRows } from '../rocket/stagePlan.js';
@@ -135,22 +136,22 @@ export function createStagingStack(root, edit, toggleLock, highlight = () => {})
     const now = performance.now();
     if (changed || now - budgetTime > 500) {
       const estimates = predicted ?? burnBudget(state).actionDeltaV;
-      budgets.forEach((el, i) => { el.textContent = 'Δv ' + n.format(estimates[rows[i].index] ?? 0) + ' m/s'; });
+      budgets.forEach((el, i) => { setProperty(el, 'textContent', 'Δv ' + n.format(estimates[rows[i].index] ?? 0) + ' m/s'); });
       budgetTime = now;
     }
     for (const [output, group] of readouts) {
       const p = group[0];
       if (output.tagName === 'METER') {
         const { remaining, capacity } = feedGauge(state, group);
-        output.value = capacity ? remaining / capacity : 0;
-        output.title = n.format(remaining) + ' / ' + n.format(capacity) + ' kg';
+        setProperty(output, 'value', capacity ? remaining / capacity : 0);
+        setProperty(output, 'title', n.format(remaining) + ' / ' + n.format(capacity) + ' kg');
       } else {
         const phase = state.chute.phase;
         const chute = phase === 'main' || phase === 'drogue' ? phase + ' deployed' : phase;
         const label = p.type === 'shield' ? (state.deployedShields[p.key] ? 'Deployed · ' : '') +
           n.format(state.ablator[p.section]) + ' kg' : chute;
-        output.title = p.type === 'shield' ? label + ' ablator' : label;
-        if (output.textContent !== label) output.textContent = label;
+        setProperty(output, 'title', p.type === 'shield' ? label + ' ablator' : label);
+        setProperty(output, 'textContent', label);
       }
     }
     previous = state;

@@ -76,7 +76,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
         if (target) pos.set(0, 0, 0);
         else {
           const anchor = parts.find(p => p.key === held.anchorKey) ?? parts[0];
-          pos.sub(new Vector3(anchor.x, anchor.y, anchor.z));
+          pos.sub(anchor);
         }
         ghost.show(parts, target ? target.parent + '/' + options.symmetry : 'loose', pos, Boolean(target));
       } else {

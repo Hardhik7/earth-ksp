@@ -1,7 +1,17 @@
 import { engineOutput } from './propulsion.js';
 import { actionOf } from './stagePlan.js';
 
-export const attachedParts = state => state.vehicle.slice(state.activeStage).flatMap(stage => stage.nodes);
+// Staging installs a new vehicle when its topology changes. Fuel and ignition
+// remain live state and are deliberately excluded from this topology cache.
+const sections = new WeakMap();
+export function attachedParts({ vehicle, activeStage }) {
+  let stages = sections.get(vehicle);
+  if (!stages) {
+    stages = [];
+    sections.set(vehicle, stages);
+  }
+  return stages[activeStage] ??= vehicle.slice(activeStage).flatMap(stage => stage.nodes);
+}
 
 export function initFeeds(state) {
   state.propellant = {};
@@ -92,11 +102,15 @@ export function poweredSegment(state, throttle, limit = Infinity, preview = fals
     else liquidThrust += thrust;
     flow += rate;
   }
-  const ends = Object.entries(rates).map(([key, rate]) => [key, state.propellant[key] / rate]);
-  const duration = infiniteFuel ? limit : Math.min(limit, ...ends.map(([, t]) => t));
+  let duration = limit;
+  const ends = {};
+  for (const key in rates) {
+    ends[key] = state.propellant[key] / rates[key];
+    if (!infiniteFuel) duration = Math.min(duration, ends[key]);
+  }
   return { duration, engines, thrust: liquidThrust + solidThrust, liquidThrust, solidThrust, flow,
     consume(dt) {
-      for (const [key, end] of ends) state.propellant[key] = dt >= end ? 0 : Math.max(0, state.propellant[key] - dt * rates[key]);
+      for (const key in ends) state.propellant[key] = dt >= ends[key] ? 0 : Math.max(0, state.propellant[key] - dt * rates[key]);
       syncTotals(state);
     },
   };

@@ -1,3 +1,4 @@
+import { setProperty } from './dom.js';
 import { thrustAxis } from '../physics/attitude.js';
 import { localFrame } from '../physics/earthFrame.js';
 import { add, dot, length, rotate, scale, sub, vec } from '../physics/vectors.js';
@@ -36,17 +37,17 @@ export function createNavball(canvas) {
     const { velocityMode, gForce = 0 } = snapshot.telemetry;
 
     const referenceVelocity = target ? sub(snapshot.velocity, target.velocity) : snapshot.telemetry.referenceVelocity;
-    headingOutput.textContent = `${String(Math.round(heading) % 360).padStart(3, '0')}°`;
-    speedOutput.textContent = `${length(referenceVelocity).toFixed(1)} m/s`;
+    setProperty(headingOutput, 'textContent', `${String(Math.round(heading) % 360).padStart(3, '0')}°`);
+    setProperty(speedOutput, 'textContent', `${length(referenceVelocity).toFixed(1)} m/s`);
     if (target) {
       const range = length(sub(snapshot.position, target.position));
-      modeOutput.textContent = 'Target · ' + (range < 1000 ? range.toFixed(1) + ' m' : (range/1000).toFixed(1) + ' km');
-    } else modeOutput.textContent = velocityMode === 'surface' ? 'Surface' : 'Orbit';
-    if (refTag) refTag.hidden = !!target || snapshot.velocityMode !== 'auto';
+      setProperty(modeOutput, 'textContent', 'Target · ' + (range < 1000 ? range.toFixed(1) + ' m' : (range/1000).toFixed(1) + ' km'));
+    } else setProperty(modeOutput, 'textContent', velocityMode === 'surface' ? 'Surface' : 'Orbit');
+    if (refTag) setProperty(refTag, 'hidden', !!target || snapshot.velocityMode !== 'auto');
     if (readoutBtn) {
-      readoutBtn.title = target ? 'Target relative velocity · ' + target.callsign : snapshot.velocityMode === 'auto'
+      setProperty(readoutBtn, 'title', target ? 'Target relative velocity · ' + target.callsign : snapshot.velocityMode === 'auto'
         ? 'Velocity: Auto (Surface <= 40 km, Orbit > 40 km) — click to cycle'
-        : `Velocity: ${modeOutput.textContent} (locked) — click to cycle`;
+        : `Velocity: ${modeOutput.textContent} (locked) — click to cycle`);
     }
     updateBezel?.(snapshot.throttle, gForce);
 

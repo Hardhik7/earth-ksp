@@ -2,7 +2,6 @@ import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three';
 import { EARTH_RADIUS } from '../physics/constants.js';
 import { rotateEarth } from '../physics/earthFrame.js';
 import { add, dot, length, scale, sub, vec } from '../physics/vectors.js';
-import { placeRelative } from './floatingOrigin.js';
 
 const GRID = 16;
 const MAX_LEVEL = 16;
@@ -79,12 +78,14 @@ function patchGeometry(tile) {
 export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
   const roots = faces.map(face => makeTile(face, -1, -1, 2, 0, radius));
   let visible = new Set();
+  let next = new Set();
   const cache = new Set();
+  let cosAngle = 1, sinAngle = 0;
 
   function visit(tile, cameraPosition, cameraDirection, horizon, origin, next, angle) {
     const reach = radius * tile.size / Math.SQRT2;
     if (dot(tile.anchor, cameraDirection) + reach < horizon) return;
-    const distance = length(sub(tile.anchor, cameraPosition));
+    const distance = Math.hypot(tile.anchor.x - cameraPosition.x, tile.anchor.y - cameraPosition.y, tile.anchor.z - cameraPosition.z);
     const threshold = radius * tile.size * (tile.split ? 2.65 : 2.3);
     tile.split = tile.level < 2 || (tile.level < MAX_LEVEL && distance < threshold);
     if (tile.split) {
@@ -100,14 +101,17 @@ export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
       cache.add(tile);
     }
     if (!visible.has(tile)) scene.add(tile.mesh);
-    placeRelative(tile.mesh, rotateEarth(tile.anchor, angle), origin);
+    const { x, y, z } = tile.anchor;
+    tile.mesh.position.set(cosAngle * x + sinAngle * z - origin.x, y - origin.y, cosAngle * z - sinAngle * x - origin.z);
     tile.mesh.rotation.y = angle;
     next.add(tile);
   }
 
-  return (inertialCamera, origin, angle = 0) => {
+  const update = (inertialCamera, origin, angle = 0) => {
+    cosAngle = Math.cos(angle);
+    sinAngle = Math.sin(angle);
     const cameraPosition = rotateEarth(inertialCamera, -angle);
-    const next = new Set();
+    next.clear();
     const cameraDistance = length(cameraPosition);
     const cameraDirection = scale(cameraPosition, 1 / cameraDistance);
     const horizon = radius ** 2 / cameraDistance;
@@ -119,7 +123,9 @@ export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
         cache.add(tile);
       }
     }
+    const previous = visible;
     visible = next;
+    next = previous;
     if (cache.size > 1800) {
       for (const tile of cache) {
         if (cache.size <= 1800) break;
@@ -130,4 +136,15 @@ export function createSurfacePatches(scene, material, radius = EARTH_RADIUS) {
       }
     }
   };
+  update.dispose = () => {
+    for (const tile of cache) {
+      tile.mesh.removeFromParent();
+      tile.mesh.geometry.dispose();
+      tile.mesh = null;
+    }
+    cache.clear();
+    visible.clear();
+    next.clear();
+  };
+  return update;
 }

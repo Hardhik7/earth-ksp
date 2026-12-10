@@ -44,6 +44,7 @@ function localRoom(code) {
 export async function openTransport(mode, input) {
   const code = normalizeRoom(input);
   if (mode === 'local') return localRoom(code);
+  if (mode !== 'online') throw new Error('Unknown room transport.');
   if (!globalThis.RTCPeerConnection) throw new Error('This browser lacks WebRTC.');
   const {joinRoom} = await import('trystero');
   const room = joinRoom({appId, identity: 'none'}, code);

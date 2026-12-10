@@ -66,6 +66,7 @@ function makeMap(kind, channel) {
   return texture;
 }
 
+// One palette owns these canvas maps for the lifetime of the shared renderers.
 export const rocketFinishes = Object.fromEntries(Object.entries(recipes).map(([kind,[color,metalness,roughness]]) => {
   const maps = {};
   if (typeof document !== 'undefined' && document.createElement) {

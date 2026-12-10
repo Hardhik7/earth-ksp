@@ -195,7 +195,7 @@ export function createCamera(canvas, isBlocked = () => false) {
     return orbitDirection;
   }
 
-  function update(position, targetHeight, map = {}, delta = 1 / 60, flightState = null) {
+  function update(position, targetHeight, map = {}, delta = 1 / 60, flightState = null, worldOut = new Vector3()) {
     absolute.set(position.x, position.y, position.z);
     const relPos = map.relative?.position ?? (map.center
       ? { x: position.x - map.center.x, y: position.y - map.center.y, z: position.z - map.center.z }
@@ -216,7 +216,7 @@ export function createCamera(canvas, isBlocked = () => false) {
 
       target.set(focusPos.x - absolute.x, focusPos.y - absolute.y, focusPos.z - absolute.z);
       applyOrbitPose(target, NORTH_VEC, mapState.azimuth, mapState.elevation, mapDistance, moonPos, mapExtent);
-      return cameraWorld.clone();
+      return worldOut.copy(cameraWorld);
     }
 
     const snap = flightState?.snapshot ?? null;
@@ -255,7 +255,7 @@ export function createCamera(canvas, isBlocked = () => false) {
       applyOrbitPose(target, activeUp, flight.azimuth, flight.elevation, flight.distance, moonPos, mapExtent, true),
     );
     hasFlightDir = true;
-    return cameraWorld.clone();
+    return worldOut.copy(cameraWorld);
   }
 
   return {

@@ -25,13 +25,17 @@ export function computeVacuumBlend(altitude) {
   return clamp01(1 - confinement);
 }
 
-export function computePlumeParams(altitude, thrust, maxThrust, nozzleRadius) {
+export function computePlumeParams(altitude, thrust, maxThrust, nozzleRadius, out = {}) {
   const throttle = maxThrust > 0 ? clamp01(thrust / maxThrust) : 0;
   const vacuumBlend = computeVacuumBlend(altitude);
   const baseLength = Math.max(6.5, nozzleRadius * 11.5 + Math.sqrt(Math.max(0, maxThrust) / 100_000) * 1.65);
   const throttleScale = throttle > 0 ? 0.16 + 0.84 * Math.pow(throttle, 0.68) : 0;
   const length = baseLength * throttleScale * (1 + 0.36 * vacuumBlend);
-  return { throttle, vacuumBlend, length, nozzleRadius };
+  out.throttle = throttle;
+  out.vacuumBlend = vacuumBlend;
+  out.length = length;
+  out.nozzleRadius = nozzleRadius;
+  return out;
 }
 
 function createPlumeGeometry(radialSegments = 36, axialSegments = 26) {
@@ -125,7 +129,8 @@ function createJet(geometry, materials) {
 export function createPlumeEffect() {
   const group = new Group();
   const geometry = createPlumeGeometry();
-  const jets = [];
+  const jets = [], noEngines = [];
+  const params = {};
   const airLocal = new Vector3();
   const inverseAttitude = new Quaternion();
   const targetBend = new Vector2();
@@ -136,7 +141,7 @@ export function createPlumeEffect() {
     const time = finite(state.time);
     group.quaternion.set(q.x, q.y, q.z, q.w);
     const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(state.relative?.position ?? state.position);
-    const engines = state.engines ?? [];
+    const engines = state.engines ?? noEngines;
     const bendEnabled = engines.length > 0 && !state.landed && !state.crashed && warp <= RAILS_WARP_THRESHOLD;
     const fresh = lastTime === undefined || lastVehicle !== state.vehicle || time < lastTime;
     const dt = fresh ? PHYSICS_STEP : Math.min(0.1, time - lastTime);
@@ -158,8 +163,12 @@ export function createPlumeEffect() {
     const slipX = 0.24 * airWeight * Math.tanh(finite(airLocal.x) / 85);
     const slipZ = 0.24 * airWeight * Math.tanh(finite(airLocal.z) / 85);
 
-    jets.forEach(jet => { jet.group.visible = false; });
-    engines.forEach(({ part, thrust }, index) => {
+    for (let index = engines.length; index < jets.length; index++) {
+      jets[index].group.visible = false;
+      jets[index].bend.set(0, 0);
+    }
+    for (let index = 0; index < engines.length; index++) {
+      const { part, thrust } = engines[index];
       const stage = state.vehicle[part.section];
       const tank = stage.nodes.find(p => p.type === 'tank' && p.branch === part.branch);
       const solid = part.type === 'srb';
@@ -186,9 +195,8 @@ export function createPlumeEffect() {
         targetBend.set(steering * turnX - slipX, steering * turnZ - slipZ).clampLength(0, 0.45);
         jet.bend.lerp(targetBend, follow);
       }
-      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius), time, palette);
-    });
-    for (const jet of jets) if (!jet.group.visible) jet.bend.set(0, 0);
+      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius, params), time, palette);
+    }
   }
 
   function dispose() {

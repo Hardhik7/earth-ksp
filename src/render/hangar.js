@@ -65,10 +65,12 @@ export function createHangar(container, actions) {
       ? Math.max(0, fitTop(desiredY, previewHeight) - manualDistance) : 0, now);
   }
 
+  const vab = container.closest('#vab');
   function draw() {
+    if (vab?.hidden) return;
     const { clientWidth: width, clientHeight: height } = container;
     if (!model || !width || !height) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.75);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
     if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
       renderer.setSize(width, height, false);

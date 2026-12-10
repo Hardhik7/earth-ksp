@@ -13,6 +13,7 @@ import { createRocketView } from './rocketView.js';
 import { createStars } from './stars.js';
 import { computeSunOcclusion, createSun } from './sun.js';
 import { createTrajectory } from './trajectory.js';
+import { createProjection } from './projection.js';
 import { onMapClick } from './mapPicking.js';
 
 export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moonPosition = null) {
@@ -74,11 +75,15 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const stars = createStars(scene);
   const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
+  const project = createProjection(camera);
   const projection = new Vector3();
   const lookDir = new Vector3(0, 0, -1);
+  let daylightStyle;
   let pixelRatio = 1;
+  const noPeers = [];
+  let heightVehicle, heightStage, height;
   let origin;
-  let lastCameraWorld = { x: 0, y: 0, z: 0 };
+  const lastCameraWorld = new Vector3();
   let lastMoonPos = null;
   onMapClick(canvas, (x, y) => {
     const rect = canvas.getBoundingClientRect();
@@ -95,7 +100,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
-    pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
@@ -105,7 +110,11 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   resize();
 
   function draw(snapshot, map, delta, options = {}) {
-    const height = stackHeight(snapshot.vehicle.slice(snapshot.activeStage));
+    if (heightVehicle !== snapshot.vehicle || heightStage !== snapshot.activeStage) {
+      heightVehicle = snapshot.vehicle;
+      heightStage = snapshot.activeStage;
+      height = stackHeight(heightVehicle.slice(heightStage));
+    }
     lastMoonPos = map.moon?.position ?? null;
     let cameraPosition;
     if (freeCam.isActive()) {
@@ -117,12 +126,15 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
         snapshot,
         warp: options.warp ?? 1,
         paused: Boolean(options.paused),
-      });
-      lastCameraWorld = cameraPosition;
+      }, lastCameraWorld);
     }
     const light = computeSceneLighting(snapshot, cameraPosition, sun.position, map.moon?.position);
-    const mapActive = Boolean(map?.mapView || map?.mode === 'map');
-    container.style.setProperty('--daylight', light.effectiveDaylight.toFixed(3));
+    const mapActive = Boolean(map?.active || map?.mapView || map?.mode === 'map');
+    const daylight = light.effectiveDaylight.toFixed(3);
+    if (daylight !== daylightStyle) {
+      daylightStyle = daylight;
+      container.style.setProperty('--daylight', daylight);
+    }
     sun.intensity = light.sunIntensity;
     sun.color.setRGB(1.0, 0.953 - 0.28 * light.sunWarmth, 0.871 - 0.52 * light.sunWarmth);
     ambient.intensity = light.ambientIntensity;
@@ -136,7 +148,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       altitude: snapshot.telemetry?.altitude ?? light.posAlt,
       vehicleHeight: height,
       cameraAltitude: light.altitude,
-      mapActive: Boolean(map?.active || mapActive),
+      cameraPosition,
+      mapActive,
     });
     moon(cameraPosition, origin, map.moon, {
       vehicleHeight: height,
@@ -149,14 +162,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
     camera.updateMatrixWorld();
-    remotes(options.peers ?? [], snapshot, origin, map.active, project, options.hudHidden);
+    remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
     renderer.render(scene, camera);
-  }
-
-  function project(point, origin) {
-    projection.set(point.x - origin.x, point.y - origin.y, point.z - origin.z).project(camera);
-    if (projection.z < -1 || projection.z > 1 || Math.abs(projection.x) > 0.96 || Math.abs(projection.y) > 0.92) return null;
-    return { x: (projection.x + 1) * 50, y: (1 - projection.y) * 50 };
   }
 
   function toggleFreeCam() {
@@ -172,6 +179,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   return {
     draw,
     project,
+    clearPeers: () => remotes(noPeers),
     highlight: rocket.highlight,
     resetCamera: (orbit, height) => {
       freeCam.exit();

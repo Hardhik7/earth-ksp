@@ -108,20 +108,24 @@ export function createPlasmaSparks() {
       const lat = Math.hypot(f.x, f.z);
       const ax = f.y;
       const capScale = Math.max(0, Math.abs(ax) - 0.1) * 0.45;
-      const weights = prims.map(p => {
+      let totalWeight = 0;
+      for (const p of prims) {
         const sideW = Math.PI * ((p.rBottom + p.rTop) * 0.5) * p.height * (0.25 + 0.75 * lat);
         const capR = ax >= 0 ? p.rTop : p.rBottom;
         const capW = Math.PI * capR * capR * capScale;
-        return { p, sideW, capW, capR, total: Math.max(1e-4, sideW + capW) };
-      });
-      const totalWeight = weights.reduce((s, w) => s + w.total, 0);
-      let pick = rand() * totalWeight;
-      let chosen = weights[weights.length - 1];
-      for (const entry of weights) {
-        pick -= entry.total;
-        if (pick <= 0) { chosen = entry; break; }
+        p.sideW = sideW;
+        p.capW = capW;
+        p.capR = capR;
+        p.total = Math.max(1e-4, sideW + capW);
+        totalWeight += p.total;
       }
-      const { p, sideW, capW, capR } = chosen;
+      let pick = rand() * totalWeight;
+      let p = prims[prims.length - 1];
+      for (const entry of prims) {
+        pick -= entry.total;
+        if (pick <= 0) { p = entry; break; }
+      }
+      const { sideW, capW, capR } = p;
       let lx, ly, lz, normalLocal;
 
       if (capW > 0 && rand() * (sideW + capW) < capW) {
@@ -221,9 +225,12 @@ export function createPlasmaSparks() {
           continue;
         }
         const wave = Math.sin(time * 19 + p.seed * 31.4);
-        const accel = add(scale(wakeDir, p.dragAccel), scale(p.turb, wave));
-        p.vel = add(p.vel, scale(accel, dt));
-        p.pos = add(p.pos, scale(p.vel, dt));
+        p.vel.x += (wakeDir.x * p.dragAccel + p.turb.x * wave) * dt;
+        p.vel.y += (wakeDir.y * p.dragAccel + p.turb.y * wave) * dt;
+        p.vel.z += (wakeDir.z * p.dragAccel + p.turb.z * wave) * dt;
+        p.pos.x += p.vel.x * dt;
+        p.pos.y += p.vel.y * dt;
+        p.pos.z += p.vel.z * dt;
       }
     }
 

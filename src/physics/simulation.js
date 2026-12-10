@@ -65,7 +65,7 @@ export function simulateFlight(initialState) {
     if (commands.stageLocked !== undefined) state.stageLocked = Boolean(commands.stageLocked);
     if (commands.editStage) editFlightStages(state, commands.editStage);
     const stage = commands.stage && !state.stageLocked;
-    if (commands.toggleLegs && state.vehicle.slice(state.activeStage).some(s => s.legs)) {
+    if (commands.toggleLegs && state.vehicle.some((stage, i) => i >= state.activeStage && stage.legs)) {
       state.legsDeployed = !state.legsDeployed;
       Object.assign(state, massProperties(state));
       if (state.landed) {
@@ -73,7 +73,7 @@ export function simulateFlight(initialState) {
         state.velocity = groundVelocity(state.position, state.dominantBody);
       }
     }
-    if (commands.armChutes && state.chute.phase === 'packed' && state.vehicle.slice(state.activeStage).some(s => s.chutes)) {
+    if (commands.armChutes && state.chute.phase === 'packed' && state.vehicle.some((stage, i) => i >= state.activeStage && stage.chutes)) {
       state.chute.phase = 'armed';
     }
     if ('nodeEpoch' in commands || commands.editNode || commands.deleteNode || stage || commands.editStage) burnWarpStop = null;

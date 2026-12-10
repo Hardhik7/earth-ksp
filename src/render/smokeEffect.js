@@ -68,6 +68,7 @@ export function createSmokeEffect() {
   }));
   const order = Array.from({ length: MAX_SMOKE_PARTICLES }, (_, i) => i);
 
+  const byDistance = (a, b) => pool[b].distSq - pool[a].distSq;
   let activeCount = 0;
   let spawnCarry = 0;
   let prevTime = null;
@@ -251,10 +252,11 @@ export function createSmokeEffect() {
       p.distSq = dx * dx + dy * dy + dz * dz;
       order[i] = i;
     }
-    const indices = order.slice(0, activeCount).sort((a, b) => pool[b].distSq - pool[a].distSq);
+    order.length = activeCount;
+    order.sort(byDistance);
 
     for (let slot = 0; slot < activeCount; slot++) {
-      const p = pool[indices[slot]];
+      const p = pool[order[slot]];
       centers.setXYZ(slot, p.pos.x - origin.x, p.pos.y - origin.y, p.pos.z - origin.z);
       params.setXYZW(slot, p.size, p.age / p.maxAge, p.seed, p.rot);
     }

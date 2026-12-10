@@ -24,9 +24,10 @@ export function createFallbackTexture(r = 0, g = 0, b = 0, a = 255, srgb = false
 }
 
 export function textureUrl(filename) {
-  const rel = `./assets/textures/${filename}`;
+  const base = typeof import.meta.env === 'undefined' ? './' : import.meta.env.BASE_URL;
+  const rel = base + 'assets/textures/' + filename;
   if (typeof document !== 'undefined' && document.baseURI) {
-    return new URL(`assets/textures/${filename}`, document.baseURI).href;
+    return new URL(rel, document.baseURI).href;
   }
   return rel;
 }

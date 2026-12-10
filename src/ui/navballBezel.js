@@ -1,3 +1,4 @@
+import { setAttribute } from './dom.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CX = 140;
 const CY = 126;
@@ -158,7 +159,7 @@ export function createNavballBezel(svg) {
   svg.append(throttlePtr, gPtr);
 
   return (throttle, gForce) => {
-    throttlePtr.setAttribute('transform', `rotate(${(throttleDeg(throttle) - 180).toFixed(2)} ${CX} ${CY})`);
-    gPtr.setAttribute('transform', `rotate(${gDeg(gForce).toFixed(2)} ${CX} ${CY})`);
+    setAttribute(throttlePtr, 'transform', `rotate(${(throttleDeg(throttle) - 180).toFixed(2)} ${CX} ${CY})`);
+    setAttribute(gPtr, 'transform', `rotate(${gDeg(gForce).toFixed(2)} ${CX} ${CY})`);
   };
 }

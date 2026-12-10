@@ -9,8 +9,8 @@ import { computeVehicleExtent } from './plasmaGeometry.js';
 import { createPlumeEffect } from './plumeEffect.js';
 import { createSmokeEffect } from './smokeEffect.js';
 
-const highlights = new WeakMap();
 export function highlightStack(group, keys) {
+  const highlights = group.userData.highlightMaterials ??= new Map();
   group.traverse(mesh => {
     if (!mesh.isMesh) return;
     const original = mesh.userData.originalMaterial ??= mesh.material;
@@ -29,17 +29,25 @@ export function createStackView(vehicle) {
   const views = vehicle.map(stage => partMeshes(stage.nodes, { x: 0, y: stage.base, z: 0 }));
   group.add(...views);
   function stack(activeStage = 0, deployed = false, comY = 0) {
-    views.forEach((view, i) => {
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i];
       view.visible = i >= activeStage;
       view.position.y = vehicle[i].base - vehicle[activeStage].base - comY;
       for (const hinge of view.userData.legs) hinge.rotation.z = deployed ? Math.acos(0.8) : 2.95;
-    });
+    }
   }
   stack();
   return { group, stack };
 }
 
 export function disposeRocket(group) {
+  // Part finishes and their canvas maps are shared across VAB, flight and peers.
+  // Geometry and highlight clones belong to this view.
+  const highlights = group.userData.highlightMaterials;
+  if (highlights) {
+    for (const material of highlights.values()) material.dispose();
+    highlights.clear();
+  }
   group.traverse(item => item.geometry?.dispose());
   group.removeFromParent();
 }
@@ -101,7 +109,8 @@ export function createRocketView(scene) {
     smoke.update(state, sunDirection, cameraPosition, origin, visual.position);
     plasma.update(state, rocket.group);
     while (detached.length > state.debris.length) disposeRocket(detached.pop());
-    for (const [i, piece] of state.debris.entries()) {
+    for (let i = 0; i < state.debris.length; i++) {
+      const piece = state.debris[i];
       let view = detached[i];
       if (view?.userData.nodes !== piece.nodes) {
         if (view) disposeRocket(view);

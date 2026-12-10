@@ -1,3 +1,4 @@
+import { setProperty } from './dom.js';
 import { add } from '../physics/vectors.js';
 
 const get = id => document.getElementById(id);
@@ -17,11 +18,11 @@ function formatApsis(apsis, missing) {
 
 const km = distance => Math.round(distance / 1000).toLocaleString() + ' km';
 function encounterData(element, encounter) {
-  element.hidden = !encounter;
+  setProperty(element, 'hidden', !encounter);
   if (!encounter) return;
   const periapsis = encounter.position ? 'Lunar periapsis ' + km(encounter.periapsis) + '\n' : '';
-  element.textContent = periapsis + 'Closest approach ' + km(encounter.closest);
-  element.title = 'Periapsis altitude above the lunar surface. Closest approach is measured from the lunar centre. Search covers the next orbit or 14 days, whichever comes first.';
+  setProperty(element, 'textContent', periapsis + 'Closest approach ' + km(encounter.closest));
+  setProperty(element, 'title', 'Periapsis altitude above the lunar surface. Closest approach is measured from the lunar centre. Search covers the next orbit or 14 days, whichever comes first.');
 }
 
 export function createOrbitMap(project) {
@@ -34,24 +35,25 @@ export function createOrbitMap(project) {
   const peText = get('apsis-pe');
 
   return (map, { position }) => {
-    layer.hidden = summary.hidden = !map.active;
-    get('map-focus').hidden = !map.active;
+    setProperty(layer, 'hidden', !map.active);
+    setProperty(summary, 'hidden', !map.active);
+    setProperty(get('map-focus'), 'hidden', !map.active);
     encounterData(get('flight-encounter'), map.encounter);
     encounterData(get('planned-encounter'), map.node?.encounter);
     if (!map.active) return;
-    get('map-focus').firstChild.nodeValue = 'Focus: ' + map.focus + ' ';
+    setProperty(get('map-focus').firstChild, 'nodeValue', 'Focus: ' + map.focus + ' ');
     function pin(element, point) {
       const projected = point && project(point, position);
-      element.hidden = !projected;
+      setProperty(element, 'hidden', !projected);
       if (!projected) return;
-      element.style.left = `${projected.x}%`;
-      element.style.top = `${projected.y}%`;
+      setProperty(element.style, 'left', `${projected.x}%`);
+      setProperty(element.style, 'top', `${projected.y}%`);
     }
     const { orbit } = map;
-    apText.textContent = formatApsis(orbit?.ap, orbit ? 'Open orbit' : '—');
-    peText.textContent = formatApsis(orbit?.pe, '—');
-    ap.textContent = `Ap · ${apText.textContent}`;
-    pe.textContent = `Pe · ${peText.textContent}`;
+    setProperty(apText, 'textContent', formatApsis(orbit?.ap, orbit ? 'Open orbit' : '—'));
+    setProperty(peText, 'textContent', formatApsis(orbit?.pe, '—'));
+    setProperty(ap, 'textContent', `Ap · ${apText.textContent}`);
+    setProperty(pe, 'textContent', `Pe · ${peText.textContent}`);
     pin(ship, position);
     pin(ap, orbit?.ap?.position && add(map.center, orbit.ap.position));
     pin(pe, orbit?.pe.position && add(map.center, orbit.pe.position));

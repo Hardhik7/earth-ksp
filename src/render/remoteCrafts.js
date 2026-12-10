@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, ConeGeometry, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial } from 'three';
 import { moonAt } from '../physics/bodies.js';
 import { orbitalElements, trajectoryPoint } from '../physics/orbit.js';
-import { add, length, sub, vec } from '../physics/vectors.js';
+import { sub, vec } from '../physics/vectors.js';
 import { partMeshes } from './partMeshes.js';
 import { placeRelative } from './floatingOrigin.js';
 
@@ -25,19 +25,23 @@ function createView(scene, layer, peer) {
   label.className = 'mp-tag';
   label.style.color = color;
   layer.append(label);
+  let lastX, lastY;
   const geometry = new BufferGeometry();
   const points = new BufferAttribute(new Float32Array(129 * 3), 3);
   geometry.setAttribute('position', points);
   const line = new Line(geometry, new LineBasicMaterial({color, transparent:true, opacity:0.75}));
   line.frustumCulled = false;
   scene.add(line);
+  const pathPoint = vec();
+  const earthCenter = {position:vec(), velocity:vec()};
   function drawPath(p, origin, time) {
-    const center = p.soi === 'moon' ? moonAt(time) : {position:vec(), velocity:vec()};
+    const center = p.soi === 'moon' ? moonAt(time) : earthCenter;
     const orbit = orbitalElements({dominantBody:p.soi, position:sub(p.position, center.position), velocity:sub(p.velocity, center.velocity)});
     if (!orbit) { line.visible = false; return; }
     for (let i = 0; i < points.count; i++) {
-      const point = sub(add(center.position, trajectoryPoint(orbit, i / (points.count-1), Math.max(1e9, orbit.peri*2))), origin);
-      points.setXYZ(i, point.x, point.y, point.z);
+      trajectoryPoint(orbit, i / (points.count-1), Math.max(1e9, orbit.peri*2), pathPoint);
+      points.setXYZ(i, center.position.x - origin.x + pathPoint.x,
+        center.position.y - origin.y + pathPoint.y, center.position.z - origin.z + pathPoint.z);
     }
     points.needsUpdate = true;
   }
@@ -53,13 +57,15 @@ function createView(scene, layer, peer) {
       line.visible = map && !p.landed;
       if (line.visible) drawPath(p, origin, s.time);
       const pin = !photo && project(p.position, origin);
-      label.hidden = !pin;
+      if (label.hidden !== !pin) label.hidden = !pin;
       if (pin) {
         label.classList.toggle('map', map);
-        label.style.left = pin.x + '%';
-        label.style.top = pin.y + '%';
-        const range = length(sub(p.position, s.position));
-        label.textContent = p.callsign + ' • ' + (range < 1000 ? range.toFixed(1)+' m' : (range/1000).toFixed(1)+' km');
+        const x = pin.x.toFixed(3), y = pin.y.toFixed(3);
+        if (x !== lastX) { label.style.left = x + '%'; lastX = x; }
+        if (y !== lastY) { label.style.top = y + '%'; lastY = y; }
+        const range = Math.hypot(p.position.x - s.position.x, p.position.y - s.position.y, p.position.z - s.position.z);
+        const text = p.callsign + ' • ' + (range < 1000 ? range.toFixed(1)+' m' : (range/1000).toFixed(1)+' km');
+        if (label.textContent !== text) label.textContent = text;
       }
     },
     dispose() {
@@ -76,8 +82,9 @@ function createView(scene, layer, peer) {
 
 export function createRemoteCrafts(scene, layer) {
   const views = new Map();
+  const visible = new Set();
   return (peers, s, origin, map, project, photo) => {
-    const visible = new Set();
+    visible.clear();
     for (const p of peers) {
       if (!p.synced || !p.parts || p.crashed) continue;
       visible.add(p.peerId);

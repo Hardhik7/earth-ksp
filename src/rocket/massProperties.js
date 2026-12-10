@@ -2,6 +2,8 @@ import { hullProfile } from './hull.js';
 import { dot, rotate, unit, vec } from '../physics/vectors.js';
 import { attachedParts } from './feeds.js';
 
+const vertical = vec(0, 1);
+
 export const partMass = (state, p) => p.dryMass + (state.propellant[p.key] ?? 0)
   + (p.type === 'shield' ? state.ablator[p.section] : 0);
 
@@ -11,7 +13,7 @@ export function massProperties(state, parts = attachedParts(state), base = state
   for (const p of parts) {
     const m = partMass(state, p);
     wetMass += m;
-    bottom = Math.min(bottom, lowestAlong(p, vec(0, 1), state.legsDeployed) - base);
+    bottom = Math.min(bottom, lowestAlong(p, vertical, state.legsDeployed) - base);
     first += m * (p.y - base);
   }
   const comY = wetMass ? first / wetMass : 0;
@@ -36,7 +38,9 @@ export function supportDepth(state, position = state.position, attitude = state.
 export function hullDepth(parts, pivot, position, attitude, legsDeployed) {
   const q = attitude;
   const n = rotate(unit(position), { x: -q.x, y: -q.y, z: -q.z, w: q.w });
-  return dot(n, pivot) - Math.min(...parts.map(p => lowestAlong(p, n, legsDeployed)));
+  let lowest = Infinity;
+  for (const part of parts) lowest = Math.min(lowest, lowestAlong(part, n, legsDeployed));
+  return dot(n, pivot) - lowest;
 }
 
 function lowestAlong(p, n, deployed) {

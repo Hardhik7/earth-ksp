@@ -62,7 +62,10 @@ function start() {
       command({ editStage: edit });
       staging.update(simulation.snapshot(), true);
     }
-  }, toggleStageLock, keys => { builder?.highlight(keys); renderer?.highlight(keys); });
+  }, toggleStageLock, keys => {
+    if (vab.hidden) renderer?.highlight(keys);
+    else builder?.highlight(keys);
+  });
   function toggleStageLock() {
     stageLocked = !stageLocked;
     staging.setLocked(stageLocked);
@@ -80,6 +83,7 @@ function start() {
   }
 
   function setStart(nextOrbit) {
+    staging.clearHover();
     multiplayer.idle();
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
@@ -186,6 +190,7 @@ function start() {
     } else if (simulation.armBurnWarp()) warp = warpRates.at(-1);
   });
   function openFlight(nextOrbit) {
+    staging.clearHover();
     vab.hidden = true;
     rail.append(stageRoot);
     viewport.hidden = flight.hidden = false;
@@ -203,6 +208,8 @@ function start() {
   vab.append(stageRoot);
   staging.revealNext();
   function openVab() {
+    staging.clearHover();
+    renderer?.clearPeers();
     multiplayer.idle();
     setHudHidden(false);
     viewport.hidden = flight.hidden = true;

@@ -6,6 +6,7 @@ export function outsidePreview() {
   let renderer, ghost;
   const scene = new Scene(), camera = new PerspectiveCamera(36, 1, 0.05, 2000);
   const center = new Vector3(), bounds = new Box3(), direction = new Vector3();
+  const origin = new Vector3();
   scene.add(new AmbientLight(0xffffff, 1.4));
   return {
     hide() { if (renderer) renderer.domElement.hidden = true; },
@@ -19,7 +20,7 @@ export function outsidePreview() {
       }
       ghost ??= placementGhost(scene);
       const parts = placement.radial ? placement.radialPreview(null, options) : placement.stackParts;
-      ghost.show(parts, placement.id + '/' + options.symmetry, new Vector3(), false);
+      ghost.show(parts, placement.id + '/' + options.symmetry, origin, false);
       bounds.setFromObject(scene);
       bounds.getCenter(center);
       const distance = Math.max(1, bounds.getSize(direction).length()) * 1.8;

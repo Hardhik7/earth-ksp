@@ -1,5 +1,5 @@
 import { bodyGM, bodyRadius } from './bodies.js';
-import { add, cross, dot, length, scale, sub, unit } from './vectors.js';
+import { cross, dot, length, scale, sub, unit } from './vectors.js';
 
 const tau = 2 * Math.PI;
 const wrap = angle => ((angle % tau) + tau) % tau;
@@ -49,14 +49,22 @@ export function orbitalElements(state) {
   };
 }
 
-export function trajectoryPoint(orbit, fraction, openRadius) {
+export function trajectoryPoint(orbit, fraction, openRadius, out = {}) {
   const { a, p, e, major, minor, peri, bound } = orbit;
+  let x, y;
   if (bound) {
     const E = tau * fraction;
-    return add(scale(major, peri - 2 * a * Math.sin(E / 2) ** 2), scale(minor, Math.sqrt(p * a) * Math.sin(E)));
+    x = peri - 2 * a * Math.sin(E / 2) ** 2;
+    y = Math.sqrt(p * a) * Math.sin(E);
+  } else {
+    const limit = Math.acos(Math.max(-1, Math.min(1, (p / openRadius - 1) / e)));
+    const angle = limit * Math.sin(Math.PI * (fraction - 0.5));
+    const r = p / (1 + e * Math.cos(angle));
+    x = r * Math.cos(angle);
+    y = r * Math.sin(angle);
   }
-  const limit = Math.acos(Math.max(-1, Math.min(1, (p / openRadius - 1) / e)));
-  const angle = limit * Math.sin(Math.PI * (fraction - 0.5));
-  const r = p / (1 + e * Math.cos(angle));
-  return add(scale(major, r * Math.cos(angle)), scale(minor, r * Math.sin(angle)));
+  out.x = major.x*x + minor.x*y;
+  out.y = major.y*x + minor.y*y;
+  out.z = major.z*x + minor.z*y;
+  return out;
 }
