@@ -9,7 +9,7 @@ function offsetText(offset) {
   return (offset < 0 ? '−' : '+') + (n >= 60 ? Math.floor(n/60) + 'm ' : '') + n%60 + 's';
 }
 
-export function createMultiplayerUi(mp, getSimulation) {
+export function createMultiplayerUi(mp, getSimulation, register) {
   const pill = document.createElement('button');
   pill.className = 'mp-pill';
   pill.textContent = 'MP';
@@ -41,11 +41,11 @@ export function createMultiplayerUi(mp, getSimulation) {
   field('code').value = url.searchParams.get('room') || '';
   if (url.searchParams.get('transport') === 'local') field('mode').value = 'local';
   field('pilot').oninput = () => mp.setCallsign(field('pilot').value);
-  function toggle(open) {
+  const toggle = register('mp', open => {
     panel.hidden = !open;
     pill.setAttribute('aria-expanded', String(open));
     lastPaint = -Infinity;
-  }
+  });
   pill.onclick = () => toggle(panel.hidden);
   function controls() {
     field('mode').disabled = field('code').disabled = busy || mp.connected;

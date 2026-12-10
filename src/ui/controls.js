@@ -12,9 +12,14 @@ const vehicleKeys = new Set([...freeCamHijacked, 'KeyZ', 'KeyX', 'KeyT', 'KeyP']
 export function createControls(actions) {
   const pressed = new Set();
   let commands = {};
+  let touchPitch = 0, touchYaw = 0;
+  function requestStage() {
+    if (!actions.isStageLocked?.()) commands.stage = true;
+  }
   window.addEventListener('keydown', event => {
     const tag = event.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const flightSlider = event.target?.id === 'touch-throttle';
+    if (!flightSlider && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
     if (event.altKey && event.code === 'KeyL') {
       event.preventDefault();
       if (!event.repeat) {
@@ -51,10 +56,13 @@ export function createControls(actions) {
     if (actions.isVehicleLost?.() && vehicleKeys.has(event.code)) return;
     pressed.add(event.code);
     if (event.repeat) return;
-    if (event.code === 'F2') actions.toggleHud?.();
+    if (event.code === 'F2') {
+      touchPitch = touchYaw = 0;
+      actions.toggleHud?.();
+    }
     if (event.code === 'KeyZ') commands.throttle = 1;
     if (event.code === 'KeyX') commands.throttle = 0;
-    if (event.code === 'Space' && !actions.isStageLocked?.()) commands.stage = true;
+    if (event.code === 'Space') requestStage();
     if (event.code === 'KeyT') commands.toggleSas = !commands.toggleSas;
     if (event.code === 'Tab') actions.cycleFocus();
     if (event.code === 'KeyG') actions.toggleGodMode?.();
@@ -72,22 +80,28 @@ export function createControls(actions) {
   function read() {
     if (actions.isVehicleLost?.()) {
       pressed.clear();
+      touchPitch = touchYaw = 0;
       commands = {};
     }
     const axes = {
       throttleAxis: Number(pressed.has('ShiftLeft') || pressed.has('ShiftRight'))
         - Number(pressed.has('ControlLeft') || pressed.has('ControlRight')),
-      pitch: axis('KeyW', 'KeyS'),
-      yaw: axis('KeyA', 'KeyD'),
+      pitch: axis('KeyW', 'KeyS') || touchPitch,
+      yaw: axis('KeyA', 'KeyD') || touchYaw,
       roll: axis('KeyQ', 'KeyE'),
     };
+    if (actions.isStageLocked?.()) delete commands.stage;
     const input = { axes, commands };
     commands = {};
     return input;
   }
   return {
     read,
-    reset() { pressed.clear(); commands = {}; },
+    reset() { pressed.clear(); touchPitch = touchYaw = 0; commands = {}; },
+    setTouchAxes(pitch, yaw) { touchPitch = pitch; touchYaw = yaw; },
+    setThrottle(value) { if (Number.isFinite(value)) commands.throttle = Math.max(0, Math.min(1, value)); },
+    requestStage,
+    cancelStage() { delete commands.stage; },
     toggleSas() { commands.toggleSas = !commands.toggleSas; },
     setSas(mode) { commands.sasMode = mode; },
     setVelocityMode(mode) { commands.velocityMode = mode; },

@@ -22,12 +22,12 @@ import {
   advanceSimTime, applyTeleport, buildCameraTeleport, buildCustomTeleport, buildPresetState, DEFAULT_CHEATS,
 } from './dev/godMode.js';
 import { createGodModeUi } from './dev/godModeUi.js';
-import './ui/styles.css';
-import './ui/lunar.css';
-import './ui/instruments.css';
-import './ui/builder.css';
-import './ui/maneuver.css';
-import './ui/stagingStack.css';
+import { startFlightLoop } from './flightLoop.js';
+import { MOBILE_LAYOUT } from './render/graphicsSettings.js';
+import { createMobileLauncher } from './ui/mobileLauncher.js';
+import { createMobileControls } from './ui/mobileControls.js';
+import { createRightDrawers } from './ui/rightDrawers.js';
+import './ui/flight.css';
 
 const warpRates = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000];
 
@@ -43,7 +43,10 @@ function start() {
   let focusIndex = 0;
   let simulation;
   const multiplayer = createMultiplayer();
-  const multiplayerUi = createMultiplayerUi(multiplayer, () => simulation);
+  const media = window.matchMedia(MOBILE_LAYOUT);
+  const drawers = createRightDrawers(media, open => flight.classList.toggle('drawer-open', open));
+  createMobileLauncher(media, drawers);
+  const multiplayerUi = createMultiplayerUi(multiplayer, () => simulation, drawers);
 
   let mapView = false;
   let hudHidden = false;
@@ -67,6 +70,7 @@ function start() {
     else builder?.highlight(keys);
   });
   function toggleStageLock() {
+    controls.cancelStage();
     stageLocked = !stageLocked;
     staging.setLocked(stageLocked);
     if (vab.hidden) command({ stageLocked });
@@ -140,6 +144,7 @@ function start() {
     },
   };
   const controls = createControls(actions);
+  const mobileHud = createMobileControls(media, controls, actions);
   const { toggleSas, setSas, setVelocityMode } = controls;
   const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
   const navball = createNavball(document.getElementById('attitude-ball'));
@@ -177,7 +182,7 @@ function start() {
       if (!renderer?.isFreeCamActive?.()) return;
       doTeleport(buildCameraTeleport(renderer.getFreeCamPosition(), simulation.snapshot().time), false);
     },
-  });
+  }, drawers);
   function command(input) {
     const armed = simulation.burnWarpArmed;
     simulation.applyCommands(input);
@@ -224,16 +229,6 @@ function start() {
   document.getElementById('open-vab').addEventListener('click', openVab);
   const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
   if (orbitStart) openFlight(orbitStart);
-  document.addEventListener('visibilitychange', () => {
-    previous = null;
-    if (document.hidden) audio.silence();
-  });
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    if (!document.hidden) tick(now);
-  }
-  setInterval(() => { if (document.hidden && multiplayer.connected) tick(performance.now()); }, 200);
   function tick(now) {
     if (!vab.hidden) return;
     const elapsed = previous !== null ? (now - previous) / 1000 : 0;
@@ -273,6 +268,7 @@ function start() {
     if (document.hidden) return;
     const peers = multiplayer.roster(snapshot.time);
     multiplayerUi(peers, now);
+    mobileHud(snapshot, now);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
@@ -285,7 +281,10 @@ function start() {
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
     godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');
   }
-  requestAnimationFrame(frame);
+  startFlightLoop(tick, () => {
+    previous = null;
+    if (document.hidden) audio.silence();
+  }, multiplayer);
 }
 
 try {

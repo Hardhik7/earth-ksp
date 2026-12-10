@@ -184,7 +184,7 @@ function buildBunker(site, lamps) {
   site.beam(STEEL, 0.075, 0.075, new Vector3(x - 5, 8.45, z), new Vector3(x - 5, 9.25, z - 1));
 }
 
-export function createLaunchComplex() {
+export function createLaunchComplex(quality) {
   const group = new Group();
   group.name = 'Coastal launch complex';
   const textures = retainGroundTextures();
@@ -206,10 +206,22 @@ export function createLaunchComplex() {
   buildLightningMasts(site, lamps);
   buildBunker(site, lamps);
   group.add(island, site.mesh(siteMaterial, 'Spaceport structures'), lamps.mesh(lampMaterial, 'Spaceport lamps'));
-  group.add(...buildCoastalScatter());
+  let scatter;
+  function setQuality({ scatter: density }) {
+    if (density && !scatter) {
+      scatter = buildCoastalScatter();
+      group.add(...scatter);
+    }
+    for (const mesh of scatter ?? []) {
+      mesh.count = Math.round(mesh.instanceMatrix.count * density);
+      mesh.visible = mesh.count > 0;
+    }
+  }
+  setQuality(quality ?? { scatter: 1 });
 
   return {
     group,
+    setQuality,
     update(nightFactor) {
       lampMaterial.color.setScalar(0.04 + 0.96 * nightFactor);
     },

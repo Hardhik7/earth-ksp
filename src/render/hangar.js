@@ -8,6 +8,7 @@ import { bindGestures } from '../vab/gestures.js';
 import { craftModel } from '../vab/model.js';
 import { createViewport } from '../vab/viewport.js';
 import { tween } from '../vab/tween.js';
+import { graphics } from './graphicsSettings.js';
 
 export function createHangar(container, actions) {
   const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true });
@@ -70,7 +71,7 @@ export function createHangar(container, actions) {
     if (vab?.hidden) return;
     const { clientWidth: width, clientHeight: height } = container;
     if (!model || !width || !height) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = graphics.pixelRatio;
     if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
     if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
       renderer.setSize(width, height, false);
@@ -100,6 +101,7 @@ export function createHangar(container, actions) {
     }
   }
 
+  graphics.subscribe(draw);
   new ResizeObserver(draw).observe(container);
   bindGestures(canvas, {
     outside(event) {

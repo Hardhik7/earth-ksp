@@ -124,6 +124,7 @@ export function createRocketView(scene) {
     }
   };
 
+  update.setQuality = quality => { cryo.setQuality(quality); plume.setLayers(quality.plumeLayers); };
   update.highlight = next => { keys = next; if (rocket) highlightStack(rocket.group, keys); };
   update.dispose = () => {
     if (rocket) disposeRocket(rocket.group);

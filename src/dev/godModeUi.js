@@ -13,7 +13,7 @@ function createElement(tag, attrs = {}, text = '') {
   return el;
 }
 
-export function createGodModeUi(container, handlers) {
+export function createGodModeUi(container, handlers, register) {
   const devButton = document.getElementById('dev-toggle');
   const freeCamPill = document.getElementById('freecam-pill');
   const drawer = createElement('aside', {
@@ -140,10 +140,10 @@ export function createGodModeUi(container, handlers) {
 
   container.append(drawer);
 
-  function setOpen(next) {
+  const setOpen = register('dev', next => {
     drawer.hidden = !next;
     devButton?.setAttribute('aria-pressed', String(next));
-  }
+  });
   devButton?.addEventListener('click', () => { devButton.blur(); setOpen(drawer.hidden); });
   closeBtn.addEventListener('click', () => setOpen(false));
 

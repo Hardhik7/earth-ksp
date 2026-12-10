@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite';
+import { flightPwa } from './build/flightPwa.js';
 
 export default defineConfig({
   base: './',
+  plugins: [flightPwa()],
   build: {
     rolldownOptions: {
       output: {

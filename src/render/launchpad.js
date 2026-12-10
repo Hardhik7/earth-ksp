@@ -47,9 +47,9 @@ function rocketRadiusAt(vehicle, localHeight, fallback = 2.6) {
   return fallback;
 }
 
-export function createLaunchpad() {
+export function createLaunchpad(quality) {
   const { group, mats, arms } = buildLaunchpadModel();
-  const complex = createLaunchComplex();
+  const complex = createLaunchComplex(quality);
   group.add(complex.group);
 
   const makeSpot = (x, y, z, tx, ty, tz, color, angle) => {
@@ -166,6 +166,7 @@ export function createLaunchpad() {
   return {
     group,
     plumeLight,
+    setQuality: complex.setQuality,
     update,
     reset,
     dispose,

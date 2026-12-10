@@ -114,7 +114,7 @@ export function createCryoEffect() {
     const tank = pickTank(state, venting);
     if (!tank) return;
     const s = p.slots[p.cursor];
-    p.cursor = (p.cursor + 1) % p.slots.length;
+    p.cursor = (p.cursor + 1) % p.limit;
     const tankRadius = tank.radius ?? tank.diameter * 0.5;
     const radial = tank.x * tank.x + tank.z * tank.z > 0.01;
     const baseAngle = radial ? Math.atan2(tank.z, tank.x) : 1.75;
@@ -153,7 +153,7 @@ export function createCryoEffect() {
     if (!(dt > 0)) return;
     const steps = dt > 0.05 ? Math.ceil(dt / 0.05) : 1;
     const h = dt / steps;
-    for (let i = 0; i < p.slots.length; i++) {
+    for (let i = 0; i < p.limit; i++) {
       const s = p.slots[i];
       if (!s.life) continue;
       for (let k = 0; k < steps; k++) {
@@ -168,7 +168,7 @@ export function createCryoEffect() {
 
   function syncPool(p, origin, camera) {
     let count = 0;
-    for (let i = 0; i < p.slots.length; i++) {
+    for (let i = 0; i < p.limit; i++) {
       const s = p.slots[i];
       if (!s.life) continue;
       dummy.position.copy(s.position).sub(origin);
@@ -196,6 +196,7 @@ export function createCryoEffect() {
   }
 
   function update(state, origin = state.position, camera = DEFAULT_CAMERA, mapActive = false, warp = 1, sunDirection) {
+    if (!mist.limit && !ice.limit) return;
     const { time, attitude } = state;
     if (vehicle !== state.vehicle || stage !== state.activeStage || time < last) {
       if (awake) clear();
@@ -240,14 +241,15 @@ export function createCryoEffect() {
     if (!nozzle) ignition = Infinity;
     if (shedding && ignition === Infinity) {
       ignition = time;
-      ice.credit += 12;
-      mist.credit += 4;
+      ice.credit += 12 * ice.density;
+      mist.credit += 4 * mist.density;
     }
     const burst = shedding ? Math.exp(-(time - ignition) * 0.85) : 0;
-    ice.credit += emitDt * shedding * (82 + 158 * burst);
-    mist.credit += emitDt * (venting ? 22 : shedding * (40 + 28 * burst));
+    ice.credit += ice.density * emitDt * shedding * (82 + 158 * burst);
+    mist.credit += mist.density * emitDt * (venting ? 22 : shedding * (40 + 28 * burst));
     for (let i = 0; i < pools.length; i++) {
       const p = pools[i];
+      if (!p.limit) continue;
       stepPool(p, stepDt, gravity, throttle);
       while (p.credit >= 1) {
         p.credit--;
@@ -268,5 +270,16 @@ export function createCryoEffect() {
     }
   }
 
-  return { group, update, dispose };
+  function setQuality({ vapour, ice: sheets }) {
+    if (mist.density === vapour && ice.density === sheets) return;
+    clear();
+    mist.density = vapour;
+    ice.density = sheets;
+    for (const p of pools) {
+      p.limit = Math.round(p.density * p.slots.length);
+      p.mesh.visible = p.limit > 0;
+    }
+    last = NaN;
+  }
+  return { group, update, dispose, setQuality };
 }

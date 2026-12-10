@@ -24,7 +24,7 @@ export function pickArc(points, project, x, y, tolerance = 12) {
 export function onMapClick(canvas, pick) {
   let start = null;
   canvas.addEventListener('pointerdown', e => {
-    if (e.isPrimary && e.button === 0) start = { x: e.clientX, y: e.clientY };
+    start = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
   });
   canvas.addEventListener('pointermove', e => {
     if (start && e.isPrimary && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) start = null;

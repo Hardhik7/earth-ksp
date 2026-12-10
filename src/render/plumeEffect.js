@@ -130,6 +130,10 @@ export function createPlumeEffect() {
   const group = new Group();
   const geometry = createPlumeGeometry();
   const jets = [], noEngines = [];
+  let layers = 3;
+  function applyLayers(jet) {
+    for (const mesh of jet.children) mesh.visible = mesh.material.uniforms.uLayer.value < layers;
+  }
   const params = {};
   const airLocal = new Vector3();
   const inverseAttitude = new Quaternion();
@@ -177,6 +181,7 @@ export function createPlumeEffect() {
         const bend = new Vector2();
         const materials = makeLayerMaterials(palette, bend);
         const jet = createJet(geometry, materials);
+        applyLayers(jet);
         group.add(jet);
         jets[index] = { materials, bend, group: jet };
       }
@@ -205,5 +210,9 @@ export function createPlumeEffect() {
     group.removeFromParent();
   }
 
-  return { group, update, dispose };
+  function setLayers(count) {
+    layers = count;
+    for (const jet of jets) applyLayers(jet.group);
+  }
+  return { group, update, dispose, setLayers };
 }

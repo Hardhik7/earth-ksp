@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
+import { orbitGestures } from './orbitGestures.js';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
 import { ATMOSPHERE_TOP, EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
@@ -77,7 +78,7 @@ export function createCamera(canvas, isBlocked = () => false) {
     zoomByFocus: { Rocket: 1, Earth: 1, Moon: 1 }, focus: 'Rocket',
   };
 
-  let mapActive = false, hasFlightDir = false, flightModeChanged = false, drag = null;
+  let mapActive = false, hasFlightDir = false, flightModeChanged = false;
   let shakeLevel = 0, shakeHighFreq = 0, shakePhase = 0;
 
   function reset(orbit, height = 71) {
@@ -106,44 +107,18 @@ export function createCamera(canvas, isBlocked = () => false) {
     return setMode(next);
   }
 
-  canvas.addEventListener('pointerdown', event => {
-    if (isBlocked() || event.isPrimary === false || (event.button ?? 0) !== 0) return;
-    canvas.setPointerCapture?.(event.pointerId);
-    drag = { x: event.clientX, y: event.clientY };
-    canvas.classList?.add('dragging');
-  });
-  canvas.addEventListener('pointermove', event => {
-    if (isBlocked() || !drag || event.isPrimary === false) return;
-    const dx = (event.clientX - drag.x) * 0.006;
-    const dy = (event.clientY - drag.y) * 0.006;
-    if (mapActive) {
-      mapState.azimuth -= dx;
-      mapState.elevation = clamp(mapState.elevation + dy, -CAMERA_MAX_ELEVATION, CAMERA_MAX_ELEVATION);
-    } else {
-      flight.azimuth -= dx;
-      flight.elevation = clamp(flight.elevation + dy, -CAMERA_MAX_ELEVATION, CAMERA_MAX_ELEVATION);
-    }
-    drag = { x: event.clientX, y: event.clientY };
-  });
-  const endDrag = () => {
-    drag = null;
-    canvas.classList?.remove('dragging');
-  };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('lostpointercapture', endDrag);
-  canvas.addEventListener('wheel', event => {
-    if (isBlocked()) return;
-    event.preventDefault?.();
-    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 500 : 1);
-    const ratio = Math.exp(pixels * 0.004);
+  orbitGestures(canvas, isBlocked, (dx, dy) => {
+    const orbit = mapActive ? mapState : flight;
+    orbit.azimuth -= dx;
+    orbit.elevation = clamp(orbit.elevation + dy, -CAMERA_MAX_ELEVATION, CAMERA_MAX_ELEVATION);
+  }, ratio => {
     if (mapActive) {
       const current = mapState.zoomByFocus[mapState.focus] ?? 1;
       mapState.zoomByFocus[mapState.focus] = clamp(current * ratio, 0.003, 300);
     } else {
       flight.distance = clamp(flight.distance * ratio, 9, 27_000_000);
     }
-  }, { passive: false });
+  });
 
   function clampBodies(moonPos) {
     cameraWorld.copy(absolute).add(camera.position);

@@ -2,12 +2,21 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest">
     <meta name="theme-color" content="#0a171e">
     <title>Earth Flight</title>
     <link rel="icon" href="data:,">
   </head>
   <body>
+    <dialog id="mobile-launcher" aria-labelledby="launcher-title">
+      <span class="mission-mark" aria-hidden="true"></span>
+      <h1 id="launcher-title">Mobile Flight Launcher</h1>
+      <label>Graphics preset<select id="launcher-quality"></select></label>
+      <button id="launcher-fullscreen" autofocus>Launch Fullscreen</button>
+      <button id="launcher-install" hidden>Install App</button>
+      <button id="launcher-continue">Continue in Browser</button>
+    </dialog>
     <main id="vab" class="vab"></main>
     <aside id="staging-stack" class="staging-stack" aria-label="Staging stack"></aside>
     <div id="viewport" hidden></div>
@@ -33,13 +42,18 @@
             <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
           </div>
+          <button id="display-toggle" aria-expanded="false" aria-controls="display-panel" aria-label="Graphics &amp; Display" title="Graphics &amp; Display">⚙</button>
           <button type="button" id="dev-toggle" class="dev-toggle" aria-pressed="false" title="God Mode (G / Alt+F12)">DEV</button>
         </div>
       </header>
       <div id="freecam-pill" class="freecam-pill panel" role="status" aria-live="polite" hidden>FREE CAM</div>
       <div id="camera-toast" class="camera-toast panel" role="status" aria-live="polite" hidden>Camera: Horizon</div>
 
-      <section class="telemetry panel" aria-labelledby="flight-status">
+      <button id="mobile-telemetry" aria-label="Flight telemetry details" aria-expanded="false" aria-controls="flight-data">
+        <span>ALT <output></output></span><span>SPD <output></output></span>
+        <span>APO/PERI <output></output></span><span>SOI <output></output></span>
+      </button>
+      <section class="telemetry panel" id="flight-data" aria-labelledby="flight-status">
         <div class="panel-heading"><span>Telemetry</span><span id="soi">SOI: EARTH</span><span id="flight-status" class="status">On pad</span></div>
         <div class="altitude">
           <span class="label">Altitude</span>
@@ -108,6 +122,13 @@
       </section>
 
       <div class="flight-rail">
+        <section id="display-panel" class="panel" aria-labelledby="display-title" hidden>
+          <header><h2 id="display-title">Graphics &amp; Display</h2><button id="display-close" aria-label="Close settings">×</button></header>
+          <label>Graphics preset<select id="display-quality"></select></label>
+          <button id="display-fullscreen">Fullscreen</button>
+          <button id="display-install" hidden>Install App</button>
+          <output id="display-status" role="status"></output>
+        </section>
         <div class="flight-sidebar">
           <div class="warp" role="group" aria-label="Time warp" title="Coast above the atmosphere or lunar surface for rails warp">
             <span class="met">MET <output id="mission-time">00:00</output></span>
@@ -167,6 +188,15 @@
         </section>
       </section>
 
+      <div class="touch-throttle panel">
+        <button id="touch-max" aria-label="Full throttle">MAX</button>
+        <input id="touch-throttle" type="range" min="0" max="100" value="0" aria-label="Throttle percent">
+        <button id="touch-cut" aria-label="Cut throttle">0%</button>
+      </div>
+      <div class="touch-steering">
+        <div id="touch-stick" role="group" aria-label="Pitch and yaw stick"><i></i></div>
+        <button id="touch-stage">Stage</button>
+      </div>
       <section hidden id="mission-summary" aria-labelledby="mission-outcome">
         <header><small id="mission-status"></small><h2 id="mission-outcome"></h2></header>
         <footer><button id="summary-vab">Return to VAB</button><button id="summary-launch">Relaunch</button></footer>

@@ -58,7 +58,8 @@ export function createMoon(scene, sun) {
     material.uniforms.uMoonRot.value.set(Math.cos(moon.angle), Math.sin(moon.angle));
     material.uniforms.uCameraAltitude.value = camAlt;
     updateDetailUniforms(material.uniforms, origin, moon.position, moon.angle);
-    updateShadowUniforms(material.uniforms, origin, moon.position, MOON_RADIUS, sun, flight?.vehicleHeight);
+    if (flight?.shadows === false) material.uniforms.uShadowParams.value.z = 0;
+    else updateShadowUniforms(material.uniforms, origin, moon.position, MOON_RADIUS, sun, flight?.vehicleHeight);
 
     surface(camRel, originRel, moon.angle);
     scatter(camera, origin, moon, camAlt, Boolean(flight?.mapActive));

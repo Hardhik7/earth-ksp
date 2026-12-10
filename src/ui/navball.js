@@ -1,4 +1,5 @@
 import { setProperty } from './dom.js';
+import { graphics } from '../render/graphicsSettings.js';
 import { thrustAxis } from '../physics/attitude.js';
 import { localFrame } from '../physics/earthFrame.js';
 import { add, dot, length, rotate, scale, sub, vec } from '../physics/vectors.js';
@@ -15,7 +16,7 @@ const MINOR_PITCHES = [-67.5, -52.5, -37.5, -25, -15, -5, 5, 15, 25, 37.5, 52.5,
 const HEADINGS = [[0, 'N'], [45, '45'], [90, '90'], [135, '135'], [180, '180'], [225, '225'], [270, '270'], [315, '315']];
 
 export function createNavball(canvas) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let dpr = graphics.pixelRatio;
   canvas.width = canvas.height = Math.round(SIZE * dpr);
   const ctx = canvas.getContext('2d');
   const paintSphere = createSpherePainter();
@@ -28,6 +29,10 @@ export function createNavball(canvas) {
   const readoutBtn = document.getElementById('nav-readout');
 
   return (snapshot, target) => {
+    if (dpr !== graphics.pixelRatio) {
+      dpr = graphics.pixelRatio;
+      canvas.width = canvas.height = Math.round(SIZE * dpr);
+    }
     const { up, north, east } = localFrame(snapshot.relative.position);
     const right = rotate(vec(1, 0, 0), snapshot.attitude);
     const top = rotate(vec(0, 0, 1), snapshot.attitude);

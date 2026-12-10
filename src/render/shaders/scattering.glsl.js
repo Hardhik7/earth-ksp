@@ -97,7 +97,10 @@ void integrateAtmosphere(
   out vec3 scatter,
   out vec3 transmittance
 ) {
-  const int STEPS = 12;
+#ifndef ATMOSPHERE_STEPS
+#define ATMOSPHERE_STEPS 12
+#endif
+  const int STEPS = ATMOSPHERE_STEPS;
   float span = max(0.0, tFar - tNear);
   float b = dot(ro, rd);
   float cosTheta = dot(rd, sunDir);

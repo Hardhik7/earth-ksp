@@ -61,6 +61,6 @@ export function createPool(count, mist) {
     position: new Vector3(), velocity: new Vector3(), spin: new Vector3(),
     life: 0, age: 0, size: 0, phase: 0, venting: false,
   }));
-  return { mesh, opacity, slots, mist, cursor: 0, credit: 0 };
+  return { mesh, opacity, slots, mist, cursor: 0, credit: 0, limit: count, density: 1 };
 }
 

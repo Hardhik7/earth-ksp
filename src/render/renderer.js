@@ -1,3 +1,4 @@
+import { graphics } from './graphicsSettings.js';
 import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
 import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
@@ -67,10 +68,12 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   scene.add(ambient, sun);
   const freeCam = createFreeCamera(canvas, isBlocked);
   const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive());
-  const earth = createEarth(scene, sun.position);
+  let quality = graphics.quality;
+  const earth = createEarth(scene, sun.position, quality);
   const moon = createMoon(scene, sun.position);
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
+  rocket.setQuality(quality);
   const remotes = createRemoteCrafts(scene, document.getElementById('flight-interface'));
   const stars = createStars(scene);
   const sunSky = createSun(scene, sun.position);
@@ -100,7 +103,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
-    pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    pixelRatio = graphics.pixelRatio;
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
@@ -110,6 +113,12 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   resize();
 
   function draw(snapshot, map, delta, options = {}) {
+    if (quality !== graphics.quality) {
+      quality = graphics.quality;
+      earth.setQuality(quality);
+      rocket.setQuality(quality);
+      resize();
+    }
     if (heightVehicle !== snapshot.vehicle || heightStage !== snapshot.activeStage) {
       heightVehicle = snapshot.vehicle;
       heightStage = snapshot.activeStage;
@@ -152,6 +161,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       mapActive,
     });
     moon(cameraPosition, origin, map.moon, {
+      shadows: quality.shadows,
       vehicleHeight: height,
       mapActive,
     });

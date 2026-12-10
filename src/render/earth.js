@@ -10,8 +10,9 @@ import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from
 import { createSurfacePatches } from './surfacePatches.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { terrainTexture } from './terrainTexture.js';
+import { presets } from './graphicsSettings.js';
 
-export function createEarth(scene, sunDirection) {
+export function createEarth(scene, sunDirection, quality = presets.default) {
   scene.background = new Color(0x000000);
   const sun = new Vector3(
     sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,
@@ -76,9 +77,9 @@ export function createEarth(scene, sunDirection) {
   });
 
   const surface = createSurfacePatches(scene, material);
-  const clouds = createClouds(scene, sun);
+  let clouds;
   const atmosphere = createAtmosphere(scene, sun);
-  const pad = createLaunchpad();
+  const pad = createLaunchpad(quality);
   scene.add(pad.group, pad.plumeLight);
 
   const metrics = { up: {} };
@@ -97,14 +98,25 @@ export function createEarth(scene, sunDirection) {
     material.uniforms.uWaveTime.value = ((time % 4096) + 4096) % 4096;
 
     updateDetailUniforms(material.uniforms, origin, null, angle);
-    updateShadowUniforms(material.uniforms, origin, null, EARTH_RADIUS, sun, flight?.vehicleHeight);
+    if (quality.shadows) updateShadowUniforms(material.uniforms, origin, null, EARTH_RADIUS, sun, flight?.vehicleHeight);
 
     surface(cameraPosition, origin, angle);
-    clouds(metrics, origin, angle, time, sun);
+    clouds?.(metrics, origin, angle, time, sun);
     atmosphere(metrics, origin, sun);
     pad.update(origin, time, sun, flight);
   }
 
+  update.setQuality = next => {
+    quality = next;
+    if (next.clouds) clouds ??= createClouds(scene, sun);
+    else if (clouds) { clouds.dispose(); clouds = null; }
+    if (!next.shadows) material.uniforms.uShadowParams.value.z = 0;
+    material.defines.ATMOSPHERE_STEPS = next.atmosphereSteps;
+    material.needsUpdate = true;
+    atmosphere.setSteps(next.atmosphereSteps);
+    pad.setQuality(next);
+  };
+  update.setQuality(quality);
   update.pad = pad;
   update.dispose = () => {
     dayLoader.cancel();
@@ -115,7 +127,7 @@ export function createEarth(scene, sunDirection) {
     material.uniforms.uSpecularMap.value?.dispose();
     surface.dispose();
     material.dispose();
-    clouds.dispose();
+    clouds?.dispose();
     atmosphere.dispose();
     pad.dispose();
   };
