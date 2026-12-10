@@ -1,4 +1,4 @@
-import {
+﻿import {
   DataTexture, DoubleSide, DynamicDrawUsage, ExtrudeGeometry, Group, InstancedBufferAttribute,
   InstancedMesh, LinearFilter, Object3D, PlaneGeometry, RGBAFormat, ShaderMaterial, Shape, Vector3,
 } from 'three';
@@ -67,7 +67,7 @@ function createPool(count, mist) {
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   const slots = Array.from({ length: count }, () => ({
     position: new Vector3(), velocity: new Vector3(), spin: new Vector3(),
-    life: 0, age: 0, size: 0, phase: 0,
+    life: 0, age: 0, size: 0, phase: 0, venting: false,
   }));
   return { mesh, opacity, slots, mist, cursor: 0, credit: 0 };
 }
@@ -179,21 +179,31 @@ export function createCryoEffect() {
     if (!tank) return;
     const s = p.slots[p.cursor];
     p.cursor = (p.cursor + 1) % p.slots.length;
-    const angle = venting ? 0.45 + (random() - 0.5) * 0.5 : random() * Math.PI * 2;
-    const radius = tank.diameter * 0.5 + 0.025;
+    const tankRadius = tank.radius ?? tank.diameter * 0.5;
+    const radial = tank.x * tank.x + tank.z * tank.z > 0.01;
+    const baseAngle = radial ? Math.atan2(tank.z, tank.x) : 1.75;
+    const angle = venting ? baseAngle + (random() - 0.5) * 0.16 : random() * Math.PI * 2;
+    const radius = tankRadius + (venting ? 0.08 : 0.025);
     axis.set(Math.cos(angle), 0, Math.sin(angle));
-    const wallHeight = tank.height * (venting ? 0.38 : (random() - 0.5) * 0.88);
+    const wallHeight = tank.height * (venting ? 0.38 + (random() - 0.5) * 0.04 : (random() - 0.5) * 0.88);
     s.position.set(tank.x + axis.x * radius, tank.y - base + wallHeight, tank.z + axis.z * radius)
       .applyQuaternion(state.attitude).add(state.position);
-    const speed = p.mist ? 1.1 + random() * (venting ? 0.8 : 1.9) : 1.5 + random() * 5;
-    s.velocity.copy(axis).multiplyScalar(speed).applyQuaternion(state.attitude);
+    const speed = p.mist ? (venting ? 0.8 + random() * 1.0 : 1.1 + random() * 1.9) : 1.5 + random() * 5;
+    if (p.mist && venting) {
+      const driftAngle = angle + (random() - 0.5) * 0.24;
+      s.velocity.set(Math.cos(driftAngle), (random() - 0.5) * 0.22, Math.sin(driftAngle))
+        .multiplyScalar(speed).applyQuaternion(state.attitude);
+    } else {
+      s.velocity.copy(axis).multiplyScalar(speed).applyQuaternion(state.attitude);
+    }
     if (!venting) s.velocity.addScaledVector(rocketUp, -(p.mist ? 0.4 : 1.25));
     if (state.velocity) s.velocity.add(state.velocity);
     s.phase = random() * Math.PI * 2;
     s.age = 0;
+    s.venting = Boolean(p.mist && venting);
     if (p.mist) {
-      s.size = 0.7 + random() * 1.3;
-      s.life = venting ? 2.6 + random() * 1.3 : 1.0 + random() * 1.15;
+      s.size = venting ? 0.55 + random() * 0.45 : 0.7 + random() * 1.3;
+      s.life = venting ? 1.8 + random() * 0.7 : 1.0 + random() * 1.15;
     } else {
       const sizeClass = random();
       s.size = sizeClass < 0.21 ? 0.30 + random() * 0.35
@@ -203,16 +213,28 @@ export function createCryoEffect() {
     }
   }
 
-  function advancePool(p, dt, origin, camera, gravity, throttle) {
+  function stepPool(p, dt, gravity, throttle) {
+    if (!(dt > 0)) return;
+    const steps = dt > 0.05 ? Math.ceil(dt / 0.05) : 1;
+    const h = dt / steps;
+    for (let i = 0; i < p.slots.length; i++) {
+      const s = p.slots[i];
+      if (!s.life) continue;
+      for (let k = 0; k < steps; k++) {
+        s.age += h;
+        if (s.age >= s.life) { s.life = 0; break; }
+        s.velocity.addScaledVector(up, h * (p.mist ? (s.venting ? 0.34 : 0.48) : -gravity));
+        if (!p.mist) s.velocity.addScaledVector(rocketUp, -h * throttle * 8 * clamp01(1 - s.age));
+        s.position.addScaledVector(s.velocity, h);
+      }
+    }
+  }
+
+  function syncPool(p, origin, camera) {
     let count = 0;
     for (let i = 0; i < p.slots.length; i++) {
       const s = p.slots[i];
       if (!s.life) continue;
-      s.age += dt;
-      if (s.age >= s.life) { s.life = 0; continue; }
-      s.velocity.addScaledVector(up, dt * (p.mist ? 0.48 : -gravity));
-      if (!p.mist) s.velocity.addScaledVector(rocketUp, -dt * throttle * 8 * clamp01(1 - s.age));
-      s.position.addScaledVector(s.velocity, dt);
       dummy.position.copy(s.position).sub(origin);
       if (p.mist) {
         aim.copy(camera).sub(dummy.position);
@@ -220,15 +242,18 @@ export function createCryoEffect() {
         else aim.copy(FORWARD);
         dummy.quaternion.setFromUnitVectors(FORWARD, aim);
         dummy.rotateZ(s.phase + s.age * 0.38);
-        dummy.scale.setScalar(s.size * (0.55 + 0.88 * s.age));
+        dummy.scale.setScalar(s.size * (s.venting ? 0.38 + 0.92 * s.age : 0.55 + 0.88 * s.age));
       } else {
         dummy.rotation.set(s.phase + s.age * s.spin.x, s.phase * 0.64 + s.age * s.spin.y, s.phase * 1.3 + s.age * s.spin.z);
         dummy.scale.setScalar(s.size);
       }
       dummy.updateMatrix();
       p.mesh.setMatrixAt(count, dummy.matrix);
-      const fade = clamp01((1 - s.age / s.life) * (p.mist ? 1.35 : 2.4));
-      p.opacity.setX(count++, clamp01(s.age * (p.mist ? 4 : 20)) * fade);
+      const fadeIn = p.mist
+        ? (s.venting ? 0.12 + 0.88 * clamp01(s.age / 0.08) : 0.15 + 0.85 * clamp01(s.age * 4))
+        : 0.25 + 0.75 * clamp01(s.age * 20);
+      const fadeOut = clamp01((1 - s.age / s.life) * (p.mist ? 1.4 : 2.4));
+      p.opacity.setX(count++, fadeIn * fadeOut);
     }
     p.mesh.count = count;
     if (count) p.mesh.instanceMatrix.needsUpdate = p.opacity.needsUpdate = true;
@@ -245,7 +270,7 @@ export function createCryoEffect() {
       stage = state.activeStage;
       liquidHardware = hasLiquidHardware(vehicle, stage);
     }
-    const dt = Number.isFinite(last) ? Math.min(0.12, Math.max(0, time - last)) : PHYSICS_STEP;
+    const rawDt = Number.isFinite(last) ? Math.max(0, time - last) : NaN;
     last = time;
     const altitude = state.telemetry?.altitude ?? Infinity;
     if (altitude > MAX_ALTITUDE || mapActive || warp > RAILS_WARP_THRESHOLD
@@ -253,11 +278,14 @@ export function createCryoEffect() {
       if (awake) clear();
       return;
     }
+    if (rawDt > 0.5) clear();
     awake = true;
 
+    const stepDt = Number.isFinite(rawDt) && rawDt <= 0.5 ? rawDt : 0;
+    const emitDt = Number.isFinite(rawDt) ? Math.min(0.12, rawDt) : PHYSICS_STEP;
     const nozzle = state.throttle > 0 && activeNozzle(state.engines);
     const throttle = nozzle ? clamp01(state.throttle) : 0;
-    const base = vehicle[stage].base + state.comY;
+    const base = vehicle[stage].base + (state.comY ?? 0);
     rocketUp.set(0, 1, 0).applyQuaternion(attitude);
     up.copy(state.position);
     const radius = up.length();
@@ -277,15 +305,16 @@ export function createCryoEffect() {
       mist.credit += 4;
     }
     const burst = shedding ? Math.exp(-(time - ignition) * 0.85) : 0;
-    ice.credit += dt * shedding * (82 + 158 * burst);
-    mist.credit += dt * (venting ? 17 : shedding * (40 + 28 * burst));
+    ice.credit += emitDt * shedding * (82 + 158 * burst);
+    mist.credit += emitDt * (venting ? 22 : shedding * (40 + 28 * burst));
     for (let i = 0; i < pools.length; i++) {
       const p = pools[i];
+      stepPool(p, stepDt, gravity, throttle);
       while (p.credit >= 1) {
         p.credit--;
         emit(p, state, base, venting);
       }
-      advancePool(p, dt, origin, camera ?? DEFAULT_CAMERA, gravity, throttle);
+      syncPool(p, origin, camera ?? DEFAULT_CAMERA);
     }
     group.visible = Boolean(mist.mesh.count || ice.mesh.count);
   }
