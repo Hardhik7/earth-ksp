@@ -13,7 +13,6 @@ import { attachedDryMass, engineering } from '../src/rocket/vehicle.js';
 import { createControls } from '../src/ui/controls.js';
 import { createRecoveryHud } from '../src/ui/recoveryHud.js';
 import { createSmokeEffect } from '../src/render/smokeEffect.js';
-
 function orbitalReturn(stack) {
   const flight = createSimulation(true, compileStack(stack));
   flight.applyCommands({ sasMode: 'retrograde', armChutes: true });

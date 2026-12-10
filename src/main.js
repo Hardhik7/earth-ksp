@@ -1,3 +1,5 @@
+import { createMultiplayer } from './net/multiplayer.js';
+import { createMultiplayerUi } from './ui/multiplayerUi.js';
 import { compileCraft } from './rocket/assembly.js';
 import { compileStack, presets } from './rocket/builder.js';
 import { createRecoveryHud } from './ui/recoveryHud.js';
@@ -40,6 +42,8 @@ function start() {
   const focuses = ['Rocket', 'Earth', 'Moon'];
   let focusIndex = 0;
   let simulation;
+  const multiplayer = createMultiplayer();
+  const multiplayerUi = createMultiplayerUi(multiplayer, () => simulation);
 
   let mapView = false;
   let hudHidden = false;
@@ -76,6 +80,7 @@ function start() {
   }
 
   function setStart(nextOrbit) {
+    multiplayer.idle();
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
@@ -198,6 +203,7 @@ function start() {
   vab.append(stageRoot);
   staging.revealNext();
   function openVab() {
+    multiplayer.idle();
     setHudHidden(false);
     viewport.hidden = flight.hidden = true;
     vab.hidden = false;
@@ -218,8 +224,12 @@ function start() {
 
   function frame(now) {
     requestAnimationFrame(frame);
+    if (!document.hidden) tick(now);
+  }
+  setInterval(() => { if (document.hidden && multiplayer.connected) tick(performance.now()); }, 200);
+  function tick(now) {
     if (!vab.hidden) return;
-    const elapsed = !document.hidden && previous !== null ? (now - previous) / 1000 : 0;
+    const elapsed = previous !== null ? (now - previous) / 1000 : 0;
     backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
@@ -232,7 +242,7 @@ function start() {
     if (warp > 1 && warp <= RAILS_WARP_THRESHOLD && simulation.approachingEvent()) warp = 1;
     const deadline = performance.now() + 7;
     let simulated = 0;
-    while (!document.hidden && performance.now() < deadline) {
+    while (performance.now() < deadline) {
       if (warp > RAILS_WARP_THRESHOLD) {
         if (backlog < PHYSICS_STEP) break;
         const armed = simulation.burnWarpArmed;
@@ -252,14 +262,18 @@ function start() {
     }
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
+    multiplayer.update(snapshot, warp, now);
+    if (document.hidden) return;
+    const peers = multiplayer.roster(snapshot.time);
+    multiplayerUi(peers, now);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
-    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused });
+    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused, peers, hudHidden });
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);
-    navball(snapshot);
+    navball(snapshot, peers.find(p => p.peerId === multiplayer.targetId));
     if (!hudHidden) staging.update(snapshot, true);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
     godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');

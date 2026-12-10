@@ -1,3 +1,4 @@
+import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
 import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { ATMOSPHERE_TOP, EARTH_RADIUS } from '../physics/constants.js';
@@ -69,6 +70,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const moon = createMoon(scene, sun.position);
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
+  const remotes = createRemoteCrafts(scene, document.getElementById('flight-interface'));
   const stars = createStars(scene);
   const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
@@ -146,6 +148,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     rocket(snapshot, sun.position, camera.position, origin, options, mapActive);
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
+    camera.updateMatrixWorld();
+    remotes(options.peers ?? [], snapshot, origin, map.active, project, options.hudHidden);
     renderer.render(scene, camera);
   }
 

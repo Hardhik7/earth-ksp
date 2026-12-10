@@ -1,0 +1,22 @@
+.mp-pill, .mp-panel button {
+  border: 1px solid #587570; border-radius: 5px; background: #172e34; color: #bcf6de;
+  padding: 4px 8px; font: 600 11px system-ui;
+}
+.mp-pill { border-radius: 16px; white-space: nowrap; }
+.mp-panel { pointer-events: auto; width: 100%; flex: 0 1 auto; min-height: 0; max-height: 38dvh;
+  overflow: auto; padding: 9px; background: #102129f5; border: 1px solid var(--line); border-radius: 7px; }
+.mp-panel h2 { font-size: 13px; margin: 0 0 7px; }
+.mp-panel label { display: grid; grid-template-columns: 54px minmax(0,1fr); gap: 4px; align-items: center;
+  margin: 4px 0; color: var(--muted); font-size: 10px; }
+.mp-panel input, .mp-panel select { min-width: 0; padding: 3px; border: 1px solid var(--line); border-radius: 3px;
+  color: inherit; background: #0b1820; font: 11px system-ui; }
+.mp-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.mp-panel output, .mp-roster small { display: block; font-size: 10px; overflow-wrap: anywhere; }
+.mp-panel output { margin-top: 5px; color: var(--mint); }
+.mp-roster article { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 5px; }
+.mp-roster strong { overflow-wrap: anywhere; }
+.mp-tag { position: absolute; pointer-events: none; transform: translate(-50%,calc(-100% - 16px));
+  padding: 2px 5px; border-radius: 3px; background: #07151bd9; font: 600 11px system-ui; white-space: nowrap; }
+.mp-tag.map { transform: translate(5px,-50%); }
+.mp-tag.map::before { content: ''; position: absolute; top: 50%; left: -5px; width: 6px; height: 6px;
+  transform: translate(-50%,-50%); border-radius: 50%; background: currentColor; }

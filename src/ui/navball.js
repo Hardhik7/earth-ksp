@@ -1,6 +1,6 @@
 import { thrustAxis } from '../physics/attitude.js';
 import { localFrame } from '../physics/earthFrame.js';
-import { add, dot, length, rotate, scale, vec } from '../physics/vectors.js';
+import { add, dot, length, rotate, scale, sub, vec } from '../physics/vectors.js';
 import { createNavballBezel } from './navballBezel.js';
 import { createSpherePainter, drawMarker, drawReticle, drawRotatedLabel, smoothstep, strokeWorldArc } from './navballCanvas.js';
 
@@ -26,21 +26,25 @@ export function createNavball(canvas) {
   const refTag = document.getElementById('nav-ref-tag');
   const readoutBtn = document.getElementById('nav-readout');
 
-  return snapshot => {
+  return (snapshot, target) => {
     const { up, north, east } = localFrame(snapshot.relative.position);
     const right = rotate(vec(1, 0, 0), snapshot.attitude);
     const top = rotate(vec(0, 0, 1), snapshot.attitude);
     const forward = rotate(thrustAxis, snapshot.attitude);
     const aim = Math.abs(dot(up, forward)) < 0.999999 ? forward : top;
     const heading = (Math.atan2(dot(aim, east), dot(aim, north)) / RAD + 360) % 360;
-    const { referenceVelocity, velocityMode, gForce = 0 } = snapshot.telemetry;
+    const { velocityMode, gForce = 0 } = snapshot.telemetry;
 
+    const referenceVelocity = target ? sub(snapshot.velocity, target.velocity) : snapshot.telemetry.referenceVelocity;
     headingOutput.textContent = `${String(Math.round(heading) % 360).padStart(3, '0')}°`;
     speedOutput.textContent = `${length(referenceVelocity).toFixed(1)} m/s`;
-    modeOutput.textContent = velocityMode === 'surface' ? 'Surface' : 'Orbit';
-    if (refTag) refTag.hidden = snapshot.velocityMode !== 'auto';
+    if (target) {
+      const range = length(sub(snapshot.position, target.position));
+      modeOutput.textContent = 'Target · ' + (range < 1000 ? range.toFixed(1) + ' m' : (range/1000).toFixed(1) + ' km');
+    } else modeOutput.textContent = velocityMode === 'surface' ? 'Surface' : 'Orbit';
+    if (refTag) refTag.hidden = !!target || snapshot.velocityMode !== 'auto';
     if (readoutBtn) {
-      readoutBtn.title = snapshot.velocityMode === 'auto'
+      readoutBtn.title = target ? 'Target relative velocity · ' + target.callsign : snapshot.velocityMode === 'auto'
         ? 'Velocity: Auto (Surface <= 40 km, Orbit > 40 km) — click to cycle'
         : `Velocity: ${modeOutput.textContent} (locked) — click to cycle`;
     }
