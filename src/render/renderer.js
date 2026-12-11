@@ -4,7 +4,7 @@ import { bodies, earthCenteredBody } from '../physics/solarSystem.js';
 import { getRendererOptions, graphics } from './graphicsSettings.js';
 import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
-import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
+import { AmbientLight, Color, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { ATMOSPHERE_TOP, EARTH_RADIUS } from '../physics/constants.js';
 import { dot, unit } from '../physics/vectors.js';
 import { computeSkyTransition, smoothstep } from './atmosphereMath.js';
@@ -53,6 +53,21 @@ export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moo
   };
 }
 
+const VERY_LOW_SKY = {
+  earth: { r: 0x4b / 255, g: 0x8f / 255, b: 0xe2 / 255, maxAlt: 70_000 },
+  mars: { r: 0xc4 / 255, g: 0x7a / 255, b: 0x52 / 255, maxAlt: 50_000 },
+  venus: { r: 0xd4 / 255, g: 0xa2 / 255, b: 0x4c / 255, maxAlt: 120_000 },
+};
+
+export function computeVeryLowSkyColor(dominantBody, altitude, sunDot, mapActive, outColor) {
+  const cfg = !mapActive ? VERY_LOW_SKY[dominantBody] : null;
+  if (!cfg || altitude >= cfg.maxAlt) return outColor.setRGB(0, 0, 0);
+  const altFactor = 1 - smoothstep(0, cfg.maxAlt, altitude);
+  const daylight = smoothstep(-0.12, 0.16, sunDot);
+  const factor = altFactor * daylight;
+  return outColor.setRGB(cfg.r * factor, cfg.g * factor, cfg.b * factor);
+}
+
 export function createRenderer(container, placeNode, isBlocked = () => false) {
   const renderer = new WebGLRenderer(getRendererOptions(graphics.quality));
   const canvas = renderer.domElement;
@@ -86,6 +101,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const projection = new Vector3();
   const lookDir = new Vector3(0, 0, -1);
   const basisRight = new Vector3(), basisUp = new Vector3(), basisBack = new Vector3();
+  const veryLowSkyColor = new Color(0x000000);
   let daylightStyle;
   let pixelRatio = 1;
   const noPeers = [];
@@ -192,6 +208,13 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     camera.updateMatrixWorld();
     launchpads(mapActive, options.hudHidden, snapshot, cameraPosition, origin);
     remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
+    if (quality.atmosphereRim === false) {
+      const sunDot = dot(unit(cameraPosition), sun.position);
+      computeVeryLowSkyColor(snapshot.dominantBody, snapshot.telemetry?.altitude ?? light.posAlt, sunDot, mapActive, veryLowSkyColor);
+      scene.background.copy(veryLowSkyColor);
+    } else {
+      scene.background.setRGB(0, 0, 0);
+    }
     renderer.render(scene, camera);
   }
 

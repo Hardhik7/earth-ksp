@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  BoxGeometry, CylinderGeometry, Float32BufferAttribute, Mesh, Scene, SphereGeometry,
+  BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, Mesh, Scene, SphereGeometry,
 } from 'three';
+import { computeVeryLowSkyColor } from '../src/render/renderer.js';
 import { mergeNormalized } from '../src/render/mergeBatch.js';
 import { buildLaunchpadModel } from '../src/render/launchpadMesh.js';
 import { createLaunchComplex } from '../src/render/launchComplex.js';
@@ -180,4 +181,32 @@ test('perfHud toggles cleanly and updates stats on 500 ms interval', () => {
   assert.match(panel.textContent, /Calls 12/);
   assert.match(panel.textContent, /Tris 3450/);
   assert.match(panel.textContent, /Geo\/Tex 18\/5/);
+});
+
+test('computeVeryLowSkyColor returns sky tint in sunlit atmospheres and black in space, night, Moon, or Map View', () => {
+  const c = new Color();
+
+  // Sunlit Earth at 0 km -> non-black blue tint
+  computeVeryLowSkyColor('earth', 0, 1.0, false, c);
+  assert.ok(c.b > c.r && c.b > 0.5, `expected bright blue sky on sunlit Earth, got (${c.r}, ${c.g}, ${c.b})`);
+
+  // Nighttime Earth at 0 km -> black
+  computeVeryLowSkyColor('earth', 0, -0.5, false, c);
+  assert.equal(c.r + c.g + c.b, 0);
+
+  // Earth in space (> 100 km) -> black
+  computeVeryLowSkyColor('earth', 100_000, 1.0, false, c);
+  assert.equal(c.r + c.g + c.b, 0);
+
+  // Moon or Map View -> black
+  computeVeryLowSkyColor('moon', 0, 1.0, false, c);
+  assert.equal(c.r + c.g + c.b, 0);
+  computeVeryLowSkyColor('earth', 0, 1.0, true, c);
+  assert.equal(c.r + c.g + c.b, 0);
+
+  // Sunlit Mars & Venus surfaces -> non-black tints
+  computeVeryLowSkyColor('mars', 0, 1.0, false, c);
+  assert.ok(c.r > c.b && c.r > 0.3, `expected dusty orange-tan on Mars, got (${c.r}, ${c.g}, ${c.b})`);
+  computeVeryLowSkyColor('venus', 0, 1.0, false, c);
+  assert.ok(c.r > c.b && c.g > 0.3, `expected golden-amber on Venus, got (${c.r}, ${c.g}, ${c.b})`);
 });
