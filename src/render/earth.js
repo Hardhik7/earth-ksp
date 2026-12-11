@@ -10,17 +10,18 @@ import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from
 import { createSurfacePatches } from './surfacePatches.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { terrainTexture } from './terrainTexture.js';
-import { presets } from './graphicsSettings.js';
+import { getPlanetTier, presets } from './graphicsSettings.js';
 
 export function createEarth(scene, sunDirection, quality = presets.default) {
   scene.background = new Color(0x000000);
+  const tier = getPlanetTier(quality);
   const sun = new Vector3(
     sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,
     sunDirection?.y ?? DEFAULT_SUN_DIRECTION.y,
     sunDirection?.z ?? DEFAULT_SUN_DIRECTION.z,
   ).normalize();
 
-  const fallbackDay = terrainTexture();
+  const fallbackDay = terrainTexture(tier.earthTextureWidth);
   const fallbackNight = createFallbackTexture(0, 0, 0, 255, true);
   const fallbackSpec = createFallbackTexture(0, 0, 0, 255, false);
 
@@ -48,7 +49,7 @@ export function createEarth(scene, sunDirection, quality = presets.default) {
 
   const dayLoader = loadPlanetaryTexture('earth_day_4k.webp', {
     srgb: true,
-    anisotropy: 8,
+    anisotropy: tier.anisotropy,
     fallback: fallbackDay,
     onLoad: tex => {
       material.uniforms.uTerrainMap.value = tex;
@@ -57,7 +58,7 @@ export function createEarth(scene, sunDirection, quality = presets.default) {
   });
   const nightLoader = loadPlanetaryTexture('earth_night_4k.webp', {
     srgb: true,
-    anisotropy: 4,
+    anisotropy: Math.min(4, tier.anisotropy),
     fallback: fallbackNight,
     onLoad: tex => {
       material.uniforms.uNightMap.value = tex;
@@ -67,7 +68,7 @@ export function createEarth(scene, sunDirection, quality = presets.default) {
   });
   const specLoader = loadPlanetaryTexture('earth_specular_4k.webp', {
     srgb: false,
-    anisotropy: 4,
+    anisotropy: Math.min(4, tier.anisotropy),
     fallback: fallbackSpec,
     onLoad: tex => {
       material.uniforms.uSpecularMap.value = tex;
@@ -102,7 +103,7 @@ export function createEarth(scene, sunDirection, quality = presets.default) {
 
     surface(cameraPosition, origin, angle);
     clouds?.(metrics, origin, angle, time, sun);
-    atmosphere(metrics, origin, sun);
+    if (quality.atmosphereRim !== false) atmosphere(metrics, origin, sun);
     pad.update(origin, time, sun, flight);
   }
 
@@ -114,6 +115,7 @@ export function createEarth(scene, sunDirection, quality = presets.default) {
     material.defines.ATMOSPHERE_STEPS = next.atmosphereSteps;
     material.needsUpdate = true;
     atmosphere.setSteps(next.atmosphereSteps);
+    atmosphere.setVisible?.(next.atmosphereRim !== false);
     pad.setQuality(next);
   };
   update.setQuality(quality);

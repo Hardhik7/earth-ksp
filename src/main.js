@@ -15,6 +15,7 @@ import { mapFrame } from './render/trajectory.js';
 import { createDockingUi } from './ui/dockingUi.js';
 import { createControls } from './ui/controls.js';
 import { createHud, setFlightHudHidden } from './ui/hud.js';
+import { createPerfHud } from './ui/perfHud.js';
 import { bindLaunchSiteSelectors } from './ui/launchSiteSelector.js';
 import { createManeuverEditor } from './ui/maneuverEditor.js';
 import { createNavball } from './ui/navball.js';
@@ -49,12 +50,7 @@ function start() {
   createMobileLauncher(media, drawers);
   const multiplayerUi = createMultiplayerUi(multiplayer, () => simulation, drawers);
 
-  let mapView = false;
-  let hudHidden = false;
-  let previous = null;
-  let backlog = 0;
-  let warp = 1;
-  let achieved = 1;
+  let mapView = false, hudHidden = false, previous = null, backlog = 0, warp = 1, achieved = 1;
   const cheats = { ...DEFAULT_CHEATS };
   const audio = createEngineAudio();
   let stageLocked = false;
@@ -127,6 +123,7 @@ function start() {
     inMap: () => mapView,
     isHudHidden: () => hudHidden,
     toggleHud: () => setHudHidden(!hudHidden),
+    togglePerf: () => perfHud.toggle(),
     setHudHidden,
     toggleGodMode: () => godUi.toggle(),
     toggleFreeCam: () => {
@@ -160,10 +157,10 @@ function start() {
     },
   };
   const controls = createControls(actions);
+  const perfHud = createPerfHud(() => renderer?.getPerfInfo?.());
   const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
-  const { toggleSas, setSas, setVelocityMode } = controls;
-  const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
+  const hud = createHud({ setStart, ...actions, toggleSas: controls.toggleSas, setSas: controls.setSas, setVelocityMode: controls.setVelocityMode });
   const stationButton = document.getElementById('station-toggle');
   stationButton.onclick = () => {
     if (multiplayer.targetId) multiplayer.target(multiplayer.targetId, simulation.time);
@@ -274,6 +271,7 @@ function start() {
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
     renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused, peers, hudHidden });
+    perfHud.frame(now);
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);

@@ -2,7 +2,7 @@ import {
   BoxGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshStandardMaterial,
   Quaternion, RingGeometry, Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeNormalized } from './mergeBatch.js';
 import { PAD_RADIUS } from '../physics/state.js';
 
 export const TOWER_X = 0;
@@ -49,8 +49,7 @@ function createBatcher() {
     push(m, new RingGeometry(rIn, rOut, seg), 0, y, 0, -Math.PI / 2, 0, 0);
   const buildInto = group => {
     for (const [material, list] of buckets.entries()) {
-      const merged = mergeGeometries(list, false);
-      for (const g of list) g.dispose();
+      const merged = mergeNormalized(list);
       if (merged) group.add(new Mesh(merged, material));
     }
   };

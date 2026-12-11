@@ -51,6 +51,9 @@ export function createAtmosphere(scene, sunDirection) {
     material.defines.ATMOSPHERE_STEPS = steps;
     material.needsUpdate = true;
   };
+  update.setVisible = visible => {
+    mesh.visible = Boolean(visible);
+  };
   update.dispose = () => {
     geometry.dispose();
     material.dispose();

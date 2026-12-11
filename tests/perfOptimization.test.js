@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  BoxGeometry, CylinderGeometry, Float32BufferAttribute, Mesh, Scene, SphereGeometry,
+} from 'three';
+import { mergeNormalized } from '../src/render/mergeBatch.js';
+import { buildLaunchpadModel } from '../src/render/launchpadMesh.js';
+import { createLaunchComplex } from '../src/render/launchComplex.js';
+import {
+  createGraphicsSettings, getPlanetTier, getRendererOptions, presets,
+} from '../src/render/graphicsSettings.js';
+import { createPlanets } from '../src/render/planets.js';
+import { startFlightLoop } from '../src/flightLoop.js';
+import { createPerfHud } from '../src/ui/perfHud.js';
+import { createSimulation } from '../src/physics/simulation.js';
+
+test('mergeNormalized strips mismatched attributes, disposes sources, and merges cleanly', () => {
+  const box = new BoxGeometry(1, 1, 1);
+  const cyl = new CylinderGeometry(0.5, 0.5, 2, 8);
+  box.setAttribute('extraOnlyOnBox', new Float32BufferAttribute(new Float32Array(24), 1));
+  let disposed = 0;
+  box.addEventListener('dispose', () => disposed++);
+  cyl.addEventListener('dispose', () => disposed++);
+
+  const merged = mergeNormalized([box, cyl]);
+  assert.ok(merged);
+  assert.equal(disposed, 2);
+  assert.ok(merged.getAttribute('position'));
+  assert.ok(merged.getAttribute('normal'));
+  assert.equal(merged.getAttribute('extraOnlyOnBox'), undefined);
+  merged.dispose();
+});
+
+test('static launchpad and launch complex merge into few draw-call meshes', () => {
+  const pad = buildLaunchpadModel();
+  let padMeshes = 0;
+  pad.group.traverse(obj => { if (obj instanceof Mesh) padMeshes++; });
+  // 10 static material meshes + 3 swing arms (5 meshes each) = 25 << 200+ unmerged primitives.
+  const staticMeshes = pad.group.children.filter(obj => obj instanceof Mesh);
+  assert.ok(staticMeshes.length <= 10, `expected <= 10 static pad meshes, got ${staticMeshes.length}`);
+  assert.ok(padMeshes > 0 && padMeshes <= 25, `expected <= 25 total pad meshes, got ${padMeshes}`);
+  pad.group.traverse(obj => obj.geometry?.dispose());
+  for (const mat of Object.values(pad.mats)) mat.dispose();
+
+  const complex = createLaunchComplex(presets['very-low']);
+  const complexMeshes = complex.group.children.filter(c => c instanceof Mesh);
+  assert.equal(complexMeshes.length, 3);
+  complex.dispose();
+});
+
+test('graphics tier helpers scale DPR, antialias, segments, and textures while preserving default', () => {
+  const coarseEnv = {
+    devicePixelRatio: 3,
+    innerWidth: 844,
+    matchMedia: q => ({ matches: q.includes('pointer: coarse') }),
+  };
+  const desktopEnv = {
+    devicePixelRatio: 2,
+    innerWidth: 1920,
+    matchMedia: () => ({ matches: false }),
+  };
+
+  assert.deepEqual(getRendererOptions(presets['very-low'], desktopEnv), {
+    antialias: false,
+    logarithmicDepthBuffer: true,
+    powerPreference: 'high-performance',
+  });
+  assert.deepEqual(getRendererOptions(presets.default, coarseEnv), {
+    antialias: false,
+    logarithmicDepthBuffer: true,
+    powerPreference: 'high-performance',
+  });
+  assert.deepEqual(getRendererOptions(presets.default, desktopEnv), {
+    antialias: true,
+    logarithmicDepthBuffer: true,
+    powerPreference: 'high-performance',
+  });
+
+  const vlow = getPlanetTier(presets['very-low']);
+  const low = getPlanetTier(presets.low);
+  const def = getPlanetTier(presets.default);
+  assert.deepEqual(vlow.segments, [24, 16]);
+  assert.equal(vlow.earthTextureWidth, 512);
+  assert.equal(vlow.atmosphereRim, false);
+  assert.equal(vlow.simplePlanetMaterial, true);
+  assert.deepEqual(low.segments, [36, 24]);
+  assert.equal(low.earthTextureWidth, 1024);
+  assert.deepEqual(def.segments, [48, 32]);
+  assert.equal(def.earthTextureWidth, 2048);
+  assert.equal(def.atmosphereRim, true);
+  assert.equal(def.simplePlanetMaterial, false);
+
+  const settings = createGraphicsSettings(coarseEnv);
+  settings.select('very-low');
+  assert.ok(settings.pixelRatio <= 0.75);
+  settings.select('low');
+  assert.ok(settings.pixelRatio <= 1.0);
+  settings.select('medium');
+  assert.ok(settings.pixelRatio <= 1.25);
+});
+
+test('planets tier sphere segments, rim visibility, and Lambert material on very-low', () => {
+  const scene = new Scene();
+  const updatePlanets = createPlanets(scene);
+  const snap = createSimulation(true).snapshot();
+  const cam = snap.position;
+
+  updatePlanets(snap, cam, cam, true, presets.default);
+  const marsGroup = scene.children[0];
+  const [globe, halo] = marsGroup.children;
+  assert.equal(halo.visible, true);
+  assert.equal(globe.geometry.parameters.widthSegments, 48);
+  assert.ok(globe.material.isShaderMaterial);
+
+  updatePlanets(snap, cam, cam, true, presets['very-low']);
+  assert.equal(halo.visible, false);
+  assert.equal(globe.geometry.parameters.widthSegments, 24);
+  assert.equal(globe.geometry.parameters.heightSegments, 16);
+  assert.ok(globe.material.isMeshLambertMaterial);
+  assert.ok(globe.geometry instanceof SphereGeometry);
+});
+
+test('startFlightLoop pauses rAF when document.hidden is true and preserves MP interval', () => {
+  const listeners = new Map();
+  const rafQueue = [];
+  let intervalFn = null;
+  const doc = {
+    hidden: false,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+  };
+  let now = 100;
+  const env = {
+    document: doc,
+    performance: { now: () => now },
+    requestAnimationFrame: fn => { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame: () => {},
+    setInterval: fn => { intervalFn = fn; return 1; },
+  };
+  let ticks = 0;
+  const mp = { connected: false };
+  startFlightLoop(() => { ticks++; }, () => {}, mp, env);
+
+  assert.equal(rafQueue.length, 1);
+  rafQueue.shift()(16);
+  assert.equal(ticks, 1);
+  assert.equal(rafQueue.length, 1);
+
+  doc.hidden = true;
+  listeners.get('visibilitychange')();
+  rafQueue.shift()(32);
+  assert.equal(ticks, 1);
+  assert.equal(rafQueue.length, 0);
+
+  mp.connected = true;
+  intervalFn();
+  assert.equal(ticks, 2);
+
+  doc.hidden = false;
+  listeners.get('visibilitychange')();
+  assert.equal(rafQueue.length, 1);
+});
+
+test('perfHud toggles cleanly and updates stats on 500 ms interval', () => {
+  const panel = { hidden: true, textContent: '' };
+  const toggleInput = { checked: false, addEventListener() {} };
+  const doc = { getElementById: id => (id === 'perf-hud' ? panel : id === 'display-perf' ? toggleInput : null) };
+  const info = { render: { calls: 12, triangles: 3450 }, memory: { geometries: 18, textures: 5 } };
+  const hud = createPerfHud(() => info, doc);
+
+  assert.equal(hud.isEnabled(), false);
+  hud.toggle();
+  assert.equal(hud.isEnabled(), true);
+  assert.equal(panel.hidden, false);
+  assert.equal(toggleInput.checked, true);
+
+  hud.frame(1000);
+  hud.frame(1250);
+  hud.frame(1500);
+  assert.match(panel.textContent, /FPS 6/);
+  assert.match(panel.textContent, /Calls 12/);
+  assert.match(panel.textContent, /Tris 3450/);
+  assert.match(panel.textContent, /Geo\/Tex 18\/5/);
+});

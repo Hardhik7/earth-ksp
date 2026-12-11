@@ -4,9 +4,11 @@ import { createLunarScatter } from './lunarScatter.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from './surfaceDetail.js';
 import { createSurfacePatches } from './surfacePatches.js';
+import { getPlanetTier, presets } from './graphicsSettings.js';
 import { moonVertex, moonFragment } from './shaders/moon.glsl.js';
 
-export function createMoon(scene, sun) {
+export function createMoon(scene, sun, quality = presets.default) {
+  const tier = getPlanetTier(quality);
   const fallbackAlbedo = createFallbackTexture(140, 138, 136, 255, true);
   const fallbackBump = createFallbackTexture(128, 128, 128, 255, false);
 
@@ -27,7 +29,7 @@ export function createMoon(scene, sun) {
 
   const albedoLoader = loadPlanetaryTexture('moon_albedo_4k.webp', {
     srgb: true,
-    anisotropy: 8,
+    anisotropy: tier.anisotropy,
     fallback: fallbackAlbedo,
     onLoad: tex => {
       material.uniforms.uMoonAlbedo.value = tex;
@@ -37,7 +39,7 @@ export function createMoon(scene, sun) {
   });
   const bumpLoader = loadPlanetaryTexture('moon_bump_4k.webp', {
     srgb: false,
-    anisotropy: 8,
+    anisotropy: tier.anisotropy,
     fallback: fallbackBump,
     onLoad: tex => {
       material.uniforms.uMoonBump.value = tex;

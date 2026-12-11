@@ -20,12 +20,13 @@ function noise(x, y) {
   );
 }
 
-export function terrainTexture() {
+export function terrainTexture(width = 2048) {
   if (typeof document === 'undefined') {
     return createFallbackTexture(18, 62, 108, 255, true);
   }
-  const width = 2048;
-  const height = 1024;
+  const height = Math.max(1, Math.round(width / 2));
+  const scaleX = 2048 / width;
+  const scaleY = 1024 / height;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -43,13 +44,15 @@ export function terrainTexture() {
   const image = context.createImageData(width, height);
   for (let y = 0; y < height; y++) {
     const latitude = 90 - y * 180 / height;
+    const ny = y * scaleY;
     for (let x = 0; x < width; x++) {
       const longitude = x * 360 / width - 180;
-      const broad = noise(x / 78, y / 68);
-      const detail = noise((x * 0.8 + y * 0.6) / 17, (-x * 0.6 + y * 0.8) / 13);
-      const grain = noise((x * 0.6 - y * 0.8) / 3, (x * 0.8 + y * 0.6) / 3);
-      const sx = Math.round(x + (detail - 0.5) * 11 + (grain - 0.5) * 3);
-      const sy = Math.max(0, Math.min(height - 1, Math.round(y + (broad - 0.5) * 13)));
+      const nx = x * scaleX;
+      const broad = noise(nx / 78, ny / 68);
+      const detail = noise((nx * 0.8 + ny * 0.6) / 17, (-nx * 0.6 + ny * 0.8) / 13);
+      const grain = noise((nx * 0.6 - ny * 0.8) / 3, (nx * 0.8 + ny * 0.6) / 3);
+      const sx = Math.round(x + ((detail - 0.5) * 11 + (grain - 0.5) * 3) / scaleX);
+      const sy = Math.max(0, Math.min(height - 1, Math.round(y + ((broad - 0.5) * 13) / scaleY)));
       const land = mask[(sy * width + (sx + width) % width) * 4 + 3] > 100;
       const climate = Math.abs(latitude) + (broad - 0.5) * 16;
       const arid = latitude > 13 && latitude < 35 && longitude > -18 && longitude < 65;

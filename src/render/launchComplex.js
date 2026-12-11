@@ -2,7 +2,7 @@
   BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, LatheGeometry,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SphereGeometry, Vector2, Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeNormalized } from './mergeBatch.js';
 import { buildCoastalScatter, buildIslandGeometry, retainGroundTextures } from './launchGround.js';
 
 const CONCRETE = 0x9d9a8b;
@@ -73,8 +73,7 @@ function createBatch() {
   }
 
   function mesh(material, name) {
-    const geometry = mergeGeometries(pieces);
-    for (const piece of pieces) piece.dispose();
+    const geometry = mergeNormalized(pieces);
     const result = new Mesh(geometry, material);
     result.name = name;
     return result;

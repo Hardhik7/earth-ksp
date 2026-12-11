@@ -1,7 +1,7 @@
 import { createPlanets } from './planets.js';
 import { createSolarRings } from './solarMap.js';
 import { bodies, earthCenteredBody } from '../physics/solarSystem.js';
-import { graphics } from './graphicsSettings.js';
+import { getRendererOptions, graphics } from './graphicsSettings.js';
 import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
 import { AmbientLight, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
@@ -54,10 +54,7 @@ export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moo
 }
 
 export function createRenderer(container, placeNode, isBlocked = () => false) {
-  const renderer = new WebGLRenderer({
-    antialias: true,
-    logarithmicDepthBuffer: true,
-  });
+  const renderer = new WebGLRenderer(getRendererOptions(graphics.quality));
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'Interactive 3D flight view');
   container.append(canvas);
@@ -76,7 +73,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const earth = createEarth(scene, sun.position, quality);
   const planets = createPlanets(scene);
   const rings = createSolarRings(scene);
-  const moon = createMoon(scene, sun.position);
+  const moon = createMoon(scene, sun.position, quality);
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
   rocket.setQuality(quality);
@@ -238,5 +235,6 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     isFreeCamActive: () => freeCam.isActive(),
     getFreeCamPosition: () => freeCam.getPosition(),
     getFreeCamSpeedLabel: () => freeCam.getSpeedLabel(),
+    getPerfInfo: () => renderer.info,
   };
 }

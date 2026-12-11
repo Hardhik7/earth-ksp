@@ -57,6 +57,7 @@
       </header>
       <div id="freecam-pill" class="freecam-pill panel" role="status" aria-live="polite" hidden>FREE CAM</div>
       <div id="camera-toast" class="camera-toast panel" role="status" aria-live="polite" hidden>Camera: Horizon</div>
+      <aside id="perf-hud" class="perf-hud panel" aria-label="Performance stats" hidden></aside>
 
       <button id="mobile-telemetry" aria-label="Flight telemetry details" aria-expanded="false" aria-controls="flight-data">
         <span>ALT <output></output></span><span>SPD <output></output></span>
@@ -142,6 +143,7 @@
         <section id="display-panel" class="panel" aria-labelledby="display-title" hidden>
           <header><h2 id="display-title">Graphics &amp; Display</h2><button id="display-close" aria-label="Close settings">×</button></header>
           <label>Graphics preset<select id="display-quality"></select></label>
+          <label class="display-check"><span>Perf stats</span><input id="display-perf" type="checkbox"></label>
           <button id="display-fullscreen">Fullscreen</button>
           <button id="display-install" hidden>Install App</button>
           <output id="display-status" role="status"></output>

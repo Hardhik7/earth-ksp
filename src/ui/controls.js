@@ -3,7 +3,7 @@ const capturedKeys = new Set([
   ...translationKeys, 'CapsLock',
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
-  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2', 'F8',
+  'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2', 'F3', 'F8',
 ]);
 const freeCamHijacked = new Set([
   'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space',
@@ -65,6 +65,7 @@ export function createControls(actions) {
       touchPitch = touchYaw = 0;
       actions.toggleHud?.();
     }
+    if (event.code === 'F3') actions.togglePerf?.();
     if (event.code === 'KeyZ') commands.throttle = 1;
     if (event.code === 'KeyX') commands.throttle = 0;
     if (event.code === 'Space') requestStage();

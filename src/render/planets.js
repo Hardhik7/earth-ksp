@@ -1,17 +1,22 @@
 import { AdditiveBlending, BackSide, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
-  RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
+  MeshLambertMaterial, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
+import { getPlanetTier, presets } from './graphicsSettings.js';
+import { createFallbackTexture } from './planetaryTextures.js';
 import { planetDiffuse } from './shaders/planetDiffuse.js';
 import { bodies, earthCenteredBody, parentState } from '../physics/solarSystem.js';
 import { length, sub } from '../physics/vectors.js';
 import { createSurfacePatches } from './surfacePatches.js';
 
 function texture(id, width) {
+  const palette = id === 'mars' ? [156,76,43] : id === 'venus' ? [218,180,119] : [255,193,85];
+  if (typeof document === 'undefined') {
+    return createFallbackTexture(palette[0], palette[1], palette[2], 255, true);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = width / 2;
   const ctx = canvas.getContext('2d');
   const pixels = ctx.createImageData(width, canvas.height);
-  const palette = id === 'mars' ? [156,76,43] : id === 'venus' ? [218,180,119] : [255,193,85];
   for (let y = 0; y < canvas.height; y++) {
     const lat = (0.5 - y / canvas.height) * Math.PI;
     for (let x = 0; x < width; x++) {
@@ -65,31 +70,59 @@ function rim(id, geometry) {
 export function createPlanets(scene) {
   const items = ['mars', 'venus', 'sun'].map(id => {
     const { radius, rotationPeriod } = bodies[id];
-    const material = id === 'sun' ? new MeshBasicMaterial() : planetDiffuse();
-    const geometry = new SphereGeometry(radius, 48, 32);
+    const makeMaterial = simple => (id === 'sun' ? new MeshBasicMaterial()
+      : simple ? new MeshLambertMaterial() : planetDiffuse());
+    let simple = false;
+    let material = makeMaterial(simple);
+    let segW = 48, segH = 32;
+    let geometry = new SphereGeometry(radius, segW, segH);
     const globe = new Mesh(geometry, material);
     const halo = rim(id, geometry);
     const group = new Group();
     group.add(globe, halo);
     scene.add(group);
     let patches, resolution, albedo;
-    return (snapshot, camera, origin, map, quality) => {
+    return (snapshot, camera, origin, map, quality = presets.default) => {
+      const tier = getPlanetTier(quality);
+      halo.visible = tier.atmosphereRim;
+      const [nextW, nextH] = tier.segments;
+      if (nextW !== segW || nextH !== segH) {
+        const nextGeo = new SphereGeometry(radius, nextW, nextH);
+        globe.geometry = nextGeo;
+        halo.geometry = nextGeo;
+        geometry.dispose();
+        geometry = nextGeo;
+        segW = nextW;
+        segH = nextH;
+      }
+      if (id !== 'sun' && tier.simplePlanetMaterial !== simple) {
+        const nextMat = makeMaterial(tier.simplePlanetMaterial);
+        if (albedo) {
+          if (tier.simplePlanetMaterial) nextMat.map = albedo;
+          else nextMat.uniforms.albedo.value = albedo;
+        }
+        globe.material = nextMat;
+        material.dispose();
+        material = nextMat;
+        simple = tier.simplePlanetMaterial;
+        if (patches) { patches.dispose(); patches = null; }
+      }
       const center = earthCenteredBody(id, snapshot.time).position;
       const relativeCamera = sub(camera, center);
       const nearby = length(relativeCamera) < radius * 6;
       group.visible = id === 'sun' ? map || snapshot.dominantBody === 'sun' :
         map || nearby || snapshot.dominantBody === id || snapshot.dominantBody === 'sun';
       if (group.visible) {
-        const width = quality.clouds ? 512 : 128;
+        const width = tier.planetTextureWidth;
         if (resolution !== width) {
           albedo?.dispose();
           albedo = texture(id, width);
-          if (id === 'sun') material.map = albedo;
+          if (id === 'sun' || simple) material.map = albedo;
           else material.uniforms.albedo.value = albedo;
           material.needsUpdate = true;
           resolution = width;
         }
-        if (id !== 'sun') {
+        if (id !== 'sun' && !simple) {
           material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
         }
         group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
