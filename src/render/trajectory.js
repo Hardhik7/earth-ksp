@@ -26,9 +26,13 @@ export function mapFrame(snapshot, active, focus = 'Rocket') {
   const predictedExtent = node?.predicted?.bound ? node.predicted.apo : node ? openRadius : 0;
   const frameLimit = primary === 'earth' ? MOON_ORBIT_RADIUS * 1.5 : bodies[primary].soi;
   const shipExtent = Math.max(radius, Math.min(Math.max(pathExtent, predictedExtent), frameLimit));
-  const distant = ['Sun','Mars','Venus'].includes(focus);
-  const extent = distant ? bodies.mars.a * 1.15 : focus === 'Earth' ? MOON_ORBIT_RADIUS * 1.14 : focus === 'Moon'
-    ? (lunar ? shipExtent : MOON_SOI * 1.15) : shipExtent;
+  const focused = bodies[focus.toLowerCase()];
+  let extent = shipExtent;
+  if (focus === 'Sun') extent = bodies.neptune.a * 1.15;
+  else if (focused?.isGasGiant) extent = focused.soi * 1.15;
+  else if (focus === 'Earth') extent = MOON_ORBIT_RADIUS * 1.14;
+  else if (focus === 'Moon') extent = lunar ? shipExtent : MOON_SOI * 1.15;
+  else if (focused) extent = bodies.mars.a * 1.15;
   const focusPosition = focus === 'Rocket' ? snapshot.position : earthCenteredBody(focus.toLowerCase(), snapshot.time).position;
   return { active, orbit, node, openRadius, extent, encounter, relative, center, moon, focus, focusPosition };
 }

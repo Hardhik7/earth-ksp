@@ -40,8 +40,8 @@ function start() {
   let renderer;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
-  let orbitStart = ['lunar-orbit', 'mars-orbit'].includes(view) ? view : view === 'orbit';
-  const focuses = ['Rocket', 'Earth', 'Moon', 'Sun', 'Venus', 'Mars'];
+  let orbitStart = ['lunar-orbit', 'mars-orbit', 'saturn-orbit'].includes(view) ? view : view === 'orbit';
+  const focuses = ['Rocket', 'Earth', 'Moon', 'Sun', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
   let focusIndex = 0;
   let simulation;
   const multiplayer = createMultiplayer();
@@ -257,7 +257,7 @@ function start() {
     const {simulated} = frame;
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
-    multiplayer.update(snapshot, warp, now, simulation.warpLimit());
+    multiplayer.update(snapshot, warp, now, Math.min(simulation.warpLimit(), simulation.maxRailsRate));
     if (room?.localPad) avoidOccupiedPad(room, snapshot, id => { launchSites.selectPad(id); relocateOnPad(simulation, id); }, openVab);
     if (document.hidden) return;
     const peers = multiplayer.roster(snapshot.time);

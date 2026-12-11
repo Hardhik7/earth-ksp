@@ -1,6 +1,6 @@
 import { rendezvousCraft } from '../rocket/parts.js';
 import { normalizeVehicle } from '../rocket/legacyVehicle.js';
-import { bodies } from './solarSystem.js';
+import { bodies, planets, parentState } from './solarSystem.js';
 import { SOI_WARP_LEAD, soiCrossingTime } from './encounter.js';
 import { advanceDebris, coastDebris, railsBoundary, scatterWreck } from './debris.js';
 import { impactPosition } from './events.js';
@@ -20,7 +20,7 @@ import { propagateKepler } from './kepler.js';
 import { editNode, placeNode } from './maneuver.js';
 import { createState } from './state.js';
 import { getLaunchSite } from './launchSites.js';
-import { add, dot, length, rotate, rotateLocal, scale, unit, vec } from './vectors.js';
+import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
 import { dockingGeometry, dockingStep, followDock, toggleDockingMode, undock } from './docking.js';
 import { flightSnapshot } from './flightSnapshot.js';
@@ -109,8 +109,15 @@ export function simulateFlight(initialState) {
     }
     if (commands.throttle !== undefined) state.throttle = clamp01(commands.throttle);
   }
+  function updateDebris(advance, dt) {
+    for (let i = state.debris.length - 1; i >= 0; i--) {
+      const piece = state.debris[i];
+      advance(piece, dt, state.time, state.vehicle, state.selectedLaunchSiteId);
+      if (piece.crushed) state.debris.splice(i, 1);
+    }
+  }
   function breakApart() {
-    scatterWreck(state);
+    if (state.mission.result !== 'Atmospheric Crush') scatterWreck(state);
     state.destructionTime = state.time;
     burnWarpStop = null;
   }
@@ -124,7 +131,7 @@ export function simulateFlight(initialState) {
       const slice = Math.min(PHYSICS_STEP, remaining);
       if (state.crashed) {
         if (state.mission.result === 'Crash') followGround(state, slice);
-        for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle, state.selectedLaunchSiteId);
+        updateDebris(advanceDebris, slice);
         state.time += slice;
         targets.update();
         remaining -= slice;
@@ -133,7 +140,7 @@ export function simulateFlight(initialState) {
       if (!state.docked && !state.cheats?.freezePhysics) dockingStep(state, slice);
       if (state.docked) {
         if (!state.cheats?.freezePhysics) {
-          for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle, state.selectedLaunchSiteId);
+          updateDebris(advanceDebris, slice);
           state.time += slice;
         }
         targets.update();
@@ -149,7 +156,7 @@ export function simulateFlight(initialState) {
         state.attitude = rotateLocal(state.attitude, state.angularVelocity, slice);
       } else {
         const flown = advanceFlight(state, slice, commands);
-        for (const debris of state.debris) advanceDebris(debris, flown, state.time, state.vehicle, state.selectedLaunchSiteId);
+        updateDebris(advanceDebris, flown);
         state.time += flown;
         if (state.crashed) {
           breakApart();
@@ -212,7 +219,7 @@ export function simulateFlight(initialState) {
     Object.assign(state, propagateKepler(rails, end - rails.epoch));
     if (dt > 0) {
       state.angularVelocity = vec();
-      for (const debris of state.debris) coastDebris(debris, dt, state.time, state.vehicle, state.selectedLaunchSiteId);
+      updateDebris(coastDebris, dt);
     }
     state.time = end;
     targets.update();
@@ -246,6 +253,8 @@ export function simulateFlight(initialState) {
     setupRendezvous: (peer = null) => mutateState(s => applyRendezvousScenario(s, targets, peer)),
     get maxRailsRate() {
       const body = bodies[state.dominantBody ?? 'earth'];
+      if (state.dominantBody === 'sun' && length(state.position) > 2 * body.radius &&
+        planets.every(id => length(sub(state.position, parentState(id, state.time).position)) > 2 * bodies[id].soi)) return 10_000_000;
       return length(state.position) > body.radius * 2 ? 1_000_000 : 100_000;
     },
     get time() { return state.time; }, get warpInterrupted() { return warpInterrupted; },

@@ -7,6 +7,12 @@
 .encounter-pin::before { content: ''; position: absolute; bottom: -3px; left: -12px; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
 .encounter-pin.planned { color: var(--accent); transform: translate(8px,0); }
 .encounter-pin.planned::before { top: -3px; }
+#planet-saturn::before {
+  content: ''; display: inline-block; width: 11px; height: 4px; margin-right: 4px;
+  border: 1px solid #e5ca93; border-radius: 50%; transform: rotate(-20deg);
+  background: radial-gradient(circle, #e5ca93 34%, transparent 40%);
+}
+#orbit-preset { width: 6.2em; }
 .planet-label { position:absolute; transform:translate(-50%,5px); pointer-events:auto; color:#ffe2b5; background:#18222c; border:1px solid #835f40; border-radius:4px; font-size:10px; padding:2px 5px; }
 #transfer { margin-top:5px; font-size:10px; color:#dfbf97; }
 #transfer select { pointer-events:auto; font-size:inherit; }

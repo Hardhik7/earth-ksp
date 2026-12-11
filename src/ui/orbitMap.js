@@ -54,6 +54,7 @@ export function createOrbitMap(project, focus = () => {}) {
       if (!projected) return;
       setProperty(element.style, 'left', `${projected.x}%`);
       setProperty(element.style, 'top', `${projected.y}%`);
+      return projected;
     }
     approach(snapshot, map, pin);
     const { orbit } = map;

@@ -1,8 +1,10 @@
 import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineLoop } from 'three';
 import { bodies, earthCenteredBody, planets } from '../physics/solarSystem.js';
 
+import { bodyColors } from './scene.js';
+
 export function createSolarRings(scene) {
-  const rings = planets.map((id, index) => {
+  const rings = planets.map(id => {
     const samples = Array.from({ length: 256 }, (_, i) => {
       const angle = i * 2 * Math.PI / 256;
       return [bodies[id].a * Math.cos(angle), -bodies[id].a * Math.sin(angle)];
@@ -11,7 +13,7 @@ export function createSolarRings(scene) {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', points);
     const line = new LineLoop(geometry, new LineBasicMaterial({
-      color: [0xe4c079, 0x79b6df, 0xdc896e][index], transparent: true, opacity: 0.48, depthWrite: false,
+      color: bodyColors[id], transparent: true, opacity: 0.48, depthWrite: false,
     }));
     line.frustumCulled = false;
     scene.add(line);

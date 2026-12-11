@@ -2,6 +2,7 @@ import { EARTH_GM, EARTH_RADIUS, SIDEREAL_DAY, MOON_GM, MOON_RADIUS, MOON_SOI,
   MOON_ORBIT_RADIUS, MOON_MEAN_MOTION, ATMOSPHERE_TOP, SEA_LEVEL_DENSITY,
   ATMOSPHERE_SCALE_HEIGHT, KARMAN_ALTITUDE } from './constants.js';
 import { add, sub, vec } from './vectors.js';
+import { outerPlanets } from './outerPlanets.js';
 
 export const AU = 149_597_870_700;
 const tau = 2 * Math.PI;
@@ -23,8 +24,10 @@ export const bodies = Object.freeze({
     { density: 0.02, scale: 11100, fade: 100000, top: 125000 }),
   venus: body('sun', 6_051_800, 3.24858592e14, -243.025 * 86400, 0.723332 * AU, Math.PI - 0.94,
     { density: 65, scale: 15900, fade: 200000, top: 250000 }),
+  ...outerPlanets(body, AU),
 });
-export const planets = ['venus', 'earth', 'mars'];
+export const planets = Object.freeze(Object.keys(bodies).filter(id => bodies[id].parent === 'sun')
+  .sort((a, b) => bodies[a].a - bodies[b].a));
 export function parentState(id, time) {
   const { a, phase, orbitalPeriod } = bodies[id];
   if (!a) return { position: vec(), velocity: vec(), angle: 0 };

@@ -27,14 +27,19 @@ export function createState(orbit = false, vehicle = stages, launchSiteId) {
   vehicle = normalizeVehicle(vehicle);
   const selectedLaunchSiteId = getLaunchSite(launchSiteId).id;
   const lunar = orbit === 'lunar-orbit';
-  const dominantBody = lunar ? 'moon' : orbit === 'mars-orbit' ? 'mars' : 'earth';
-  const altitude = lunar ? 100_000 : orbit === 'mars-orbit' ? 300_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
+  const saturn = orbit === 'saturn-orbit';
+  const dominantBody = saturn ? 'saturn' : lunar ? 'moon' : orbit === 'mars-orbit' ? 'mars' : 'earth';
+  const altitude = saturn ? 80_000_000 : lunar ? 100_000 : orbit === 'mars-orbit' ? 300_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
   const radius = bodyRadius(dominantBody) + altitude;
   const position = orbit ? vec(radius, 0, 0) : launchSitePosition(selectedLaunchSiteId, 0, PAD_HEIGHT);
+  const speed = Math.sqrt(bodyGM(dominantBody) / radius);
+  const inclination = saturn ? 12 * Math.PI / 180 : 0;
+  // Start Saturn's orbit at northern maximum latitude for a view above the rings.
+  if (saturn) Object.assign(position, vec(radius * Math.cos(inclination), radius * Math.sin(inclination), 0));
   const state = {
     dominantBody, selectedLaunchSiteId, legsDeployed: false,
     position,
-    velocity: orbit ? vec(0, 0, -Math.sqrt(bodyGM(dominantBody) / radius)) : groundVelocity(position, dominantBody),
+    velocity: orbit ? vec(0, 0, -speed) : groundVelocity(position, dominantBody),
     attitude: orbit ? radialAttitude : launchAttitude(selectedLaunchSiteId),
     angularVelocity: vec(),
     vehicle,

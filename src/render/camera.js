@@ -2,7 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { orbitGestures } from './orbitGestures.js';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
-import { bodies } from '../physics/solarSystem.js';
+import { AU, bodies } from '../physics/solarSystem.js';
 import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 import { NORTH_AXIS } from '../physics/earthFrame.js';
 import { dot, unit } from '../physics/vectors.js';
@@ -87,6 +87,7 @@ export function createCamera(canvas, isBlocked = () => false) {
     flight.azimuth = orbit ? DEFAULT_MAP_AZIMUTH : 0.95 - Math.PI;
     flight.elevation = orbit ? DEFAULT_MAP_ELEVATION : 0.14;
     flight.distance = Math.max(16, height * (orbit ? 1.77 : 1.94));
+    if (orbit === 'saturn-orbit') flight.elevation = CAMERA_MAX_ELEVATION;
     if (orbit === 'rendezvous') {
       flight.azimuth = Math.PI - 0.18;
       flight.elevation = 0.12;
@@ -202,6 +203,8 @@ export function createCamera(canvas, isBlocked = () => false) {
     const moonPos = map.moon?.position;
     const mapExtent = map.extent ?? EARTH_RADIUS;
     mapActive = Boolean(map.active);
+    const fov = !mapActive && map.relative?.dominantBody === 'saturn' ? 66 : 47;
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
 
     if (mapActive) {
       shakeLevel = 0;
@@ -211,7 +214,7 @@ export function createCamera(canvas, isBlocked = () => false) {
       mapState.focus = focusName;
       const zoom = mapState.zoomByFocus[focusName] ?? 1;
       const halfFov = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect || 1));
-      const mapDistance = clamp(mapExtent * 1.22 * zoom / Math.sin(halfFov), 1000, 2e12);
+      const mapDistance = clamp(mapExtent * 1.22 * zoom / Math.sin(halfFov), 1000, 40 * AU * 1.22 / Math.sin(halfFov));
 
       target.set(focusPos.x - absolute.x, focusPos.y - absolute.y, focusPos.z - absolute.z);
       applyOrbitPose(target, NORTH_VEC, mapState.azimuth, mapState.elevation, mapDistance, moonPos, mapExtent);

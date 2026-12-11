@@ -1,7 +1,7 @@
 import { claimPad, padMessage } from './roomPads.js';
 import { isLaunchSiteId } from '../physics/launchSites.js';
 
-export const WARP_RATES = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000, 1000000];
+export const WARP_RATES = [1, 2, 4, 10, 50, 100, 1000, 10000, 100_000, 1_000_000, 10_000_000];
 
 // All timestamps on the wire are simulation epochs or durations. Peers' monotonic
 // clocks have unrelated origins, including two tabs on the same computer.
@@ -51,8 +51,8 @@ export function createRoom({self, members, send, now, callsign, mode, create, ti
     if (!activeVote) return;
     if (now() >= deadline) return cancel('Warp vote expired');
     const {targetWarp, votes} = activeVote;
-    const block = ids().map(id => pilots.get(id)).find(p => targetWarp > 4 && p?.reason);
-    if (block) return cancel('Warp blocked: ' + block.callsign + ' is ' + block.reason);
+    const block = ids().map(id => pilots.get(id)).find(p => targetWarp > 4 && p?.reason || targetWarp > p?.maxRate);
+    if (block) return cancel('Warp blocked: ' + block.callsign + ' is ' + (block.reason || 'limited to ' + block.maxRate + 'x warp'));
     if (ids().every(id => pilots.has(id) && votes.includes(id))) {
       rebase(clockTime(), targetWarp);
       cancel('Warp approved');

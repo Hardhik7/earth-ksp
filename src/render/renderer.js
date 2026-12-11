@@ -9,7 +9,7 @@ import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
 import { AmbientLight, Color, DirectionalLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { ATMOSPHERE_TOP, EARTH_RADIUS } from '../physics/constants.js';
-import { dot, unit } from '../physics/vectors.js';
+import { dot, sub, unit } from '../physics/vectors.js';
 import { computeSkyTransition, smoothstep } from './atmosphereMath.js';
 import { createCamera } from './camera.js';
 import { createFreeCamera } from './freeCamera.js';
@@ -57,6 +57,10 @@ export function computeSceneLighting(snapshot, cameraPosition, sunDirection, moo
 }
 
 const VERY_LOW_SKY = {
+  jupiter: { r: 0.84, g: 0.59, b: 0.41, maxAlt: 200_000 },
+  saturn: { r: 0.93, g: 0.78, b: 0.52, maxAlt: 360_000 },
+  uranus: { r: 0.50, g: 0.81, b: 0.81, maxAlt: 180_000 },
+  neptune: { r: 0.21, g: 0.40, b: 0.75, maxAlt: 140_000 },
   earth: { r: 0x4b / 255, g: 0x8f / 255, b: 0xe2 / 255, maxAlt: 70_000 },
   mars: { r: 0xc4 / 255, g: 0x7a / 255, b: 0x52 / 255, maxAlt: 50_000 },
   venus: { r: 0xd4 / 255, g: 0xa2 / 255, b: 0x4c / 255, maxAlt: 120_000 },
@@ -170,7 +174,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     }
     const light = computeSceneLighting(snapshot, cameraPosition, sun.position, map.moon?.position);
     const mapActive = Boolean(map?.active || map?.mapView || map?.mode === 'map');
-    if (!mapActive && ['mars','venus'].includes(snapshot.dominantBody)) {
+    if (!mapActive && bodies[snapshot.dominantBody]?.parent === 'sun' && snapshot.dominantBody !== 'earth') {
       const { radius } = bodies[snapshot.dominantBody];
       light.sunIntensity *= bodyOcclusion(snapshot.position, sun.position, map.center, radius).visibility;
     }
@@ -204,7 +208,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     });
     lunarMap(map, origin);
     const viewDistance = projection.subVectors(cameraPosition, map.focusPosition).length();
-    map.solarVisible = mapActive && viewDistance > 2e9;
+    map.solarVisible = mapActive && (viewDistance > 2e9 || bodies[map.focus.toLowerCase()]?.isGasGiant ||
+      map.focus === 'Mars' || map.focus === 'Venus');
     rings(map.solarVisible, snapshot.time, origin);
     planets(snapshot, cameraPosition, origin, map.solarVisible, quality);
     stars(origin, light.effectiveStarDarkness, cameraPosition, pixelRatio);
@@ -217,7 +222,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     launchpads(mapActive, options.hudHidden, snapshot, cameraPosition, origin);
     remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
     if (quality.atmosphereRim === false) {
-      const sunDot = dot(unit(cameraPosition), sun.position);
+      const sunDot = dot(unit(sub(cameraPosition, map.center)), sun.position);
       computeVeryLowSkyColor(snapshot.dominantBody, snapshot.telemetry?.altitude ?? light.posAlt, sunDot, mapActive, veryLowSkyColor);
       scene.background.copy(veryLowSkyColor);
     } else {

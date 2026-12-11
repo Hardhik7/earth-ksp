@@ -29,6 +29,10 @@
         <button class="planet-label" id="planet-earth" hidden>Earth</button>
         <button class="planet-label" id="planet-venus" hidden>Venus</button>
         <button class="planet-label" id="planet-mars" hidden>Mars</button>
+        <button class="planet-label" id="planet-jupiter" hidden>Jupiter</button>
+        <button class="planet-label" id="planet-saturn" hidden>Saturn</button>
+        <button class="planet-label" id="planet-uranus" hidden>Uranus</button>
+        <button class="planet-label" id="planet-neptune" hidden>Neptune</button>
         <span id="map-moon" class="moon-label" hidden>Moon</span>
         <span id="map-encounter" class="encounter-pin" hidden>Moon encounter</span>
         <span id="node-encounter" class="encounter-pin planned" hidden>Planned encounter</span>
@@ -45,9 +49,13 @@
             <button type="button" id="open-vab">VAB</button>
             <button type="button" id="pad" aria-pressed="true">Launchpad</button>
             <select id="flight-launch-site" class="launch-site-select" aria-label="Base for Launchpad reset"></select>
-            <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
-            <button type="button" id="mars-orbit" title="300 km Mars orbit" aria-pressed="false">Mars orbit</button>
-            <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
+            <select id="orbit-preset" class="launch-site-select" aria-label="Start an orbital scenario">
+              <option value="" selected disabled>Orbits</option>
+              <option value="orbit">500 km Earth orbit</option>
+              <option value="lunar-orbit">Lunar orbit</option>
+              <option value="mars-orbit">Mars orbit</option>
+              <option value="saturn-orbit">Saturn orbit</option>
+            </select>
             <button type="button" id="rendezvous" title="500 km orbit, 30 m from target" aria-pressed="false">Rendezvous</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
           </div>
@@ -84,6 +92,7 @@
         </dl>
         <div id="transfer" hidden><label>Transfer target <select id="transfer-target" aria-label="Transfer target">
           <option value="">None</option><option value="mars">Mars</option><option value="venus">Venus</option>
+          <option value="jupiter">Jupiter</option><option value="saturn">Saturn</option><option value="uranus">Uranus</option><option value="neptune">Neptune</option>
         </select></label><output id="transfer-phase"></output></div>
         <div id="flight-encounter" class="encounter-data" hidden></div>
         <button id="map-focus" class="map-focus" hidden>Focus: Rocket <kbd>Tab</kbd></button>

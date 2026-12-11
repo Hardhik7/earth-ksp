@@ -77,7 +77,7 @@ export function createMultiplayerUi(mp, getSimulation, register) {
       const simulation = getSimulation();
       const snapshot = simulation?.snapshot();
       mp.connect(transport, {mode:field('roomMode').value, create, time:snapshot?.time ?? 0,
-        snapshot:document.getElementById('vab').hidden ? snapshot : null, limit:simulation?.warpLimit()});
+        snapshot:document.getElementById('vab').hidden ? snapshot : null, limit:simulation && Math.min(simulation.warpLimit(), simulation.maxRailsRate)});
       status.textContent = mp.error || 'Room ' + code;
       mp.error = '';
     } catch (e) { status.textContent = e.message; }

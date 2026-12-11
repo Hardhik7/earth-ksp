@@ -1,5 +1,6 @@
 import { canUseDockingMode, dockingGeometry } from './docking.js';
 import { monoSupply } from './rcs.js';
+import { bodies } from './solarSystem.js';
 import { inertialState } from './bodies.js';
 import { poweredSegment } from '../rocket/feeds.js';
 import { burnSchedule } from '../rocket/burnTime.js';
@@ -20,7 +21,7 @@ export function flightSnapshot(state) {
   const axis = rotate(thrustAxis, state.attitude);
   const relative = { position: { ...state.position }, velocity: { ...state.velocity }, dominantBody: state.dominantBody };
   const asl = altitudeOf(state.position, state.dominantBody);
-  const radarAltitude = length(state.position) - groundRadius(state.position, state.time, state.dominantBody, state.selectedLaunchSiteId)
+  const radarAltitude = bodies[state.dominantBody ?? 'earth'].isGasGiant ? asl : length(state.position) - groundRadius(state.position, state.time, state.dominantBody, state.selectedLaunchSiteId)
     - supportDepth(state);
   const speed = length(state.velocity);
   const solidFuel = state.solids[i];

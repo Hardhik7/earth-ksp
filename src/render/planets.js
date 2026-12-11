@@ -1,14 +1,17 @@
-import { distantBody, ownsSurface } from './scene.js';
+import { createSaturnRings } from './planetRings.js';
+import { giantTexture } from './gasGiants.js';
+import { bodyColors, distantBody, ownsSurface } from './scene.js';
 import { AdditiveBlending, BackSide, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
 import { getPlanetTier, presets } from './graphicsSettings.js';
 import { createFallbackTexture } from './planetaryTextures.js';
 import { planetDiffuse } from './shaders/planetDiffuse.js';
-import { bodies, earthCenteredBody, parentState } from '../physics/solarSystem.js';
+import { bodies, planets, earthCenteredBody, parentState } from '../physics/solarSystem.js';
 import { length, sub } from '../physics/vectors.js';
 import { createSurfacePatches } from './surfacePatches.js';
 
 function texture(id, width) {
+  if (bodies[id].isGasGiant) return giantTexture(id, width);
   const palette = id === 'mars' ? [156,76,43] : id === 'venus' ? [218,180,119] : [255,193,85];
   if (typeof document === 'undefined') {
     return createFallbackTexture(palette[0], palette[1], palette[2], 255, true);
@@ -43,7 +46,7 @@ function rim(id, geometry) {
   const outer = solar ? 1.28 : id === 'venus' ? 1.035 : 1.016;
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false, side: BackSide, blending: AdditiveBlending,
-    uniforms: { tint: { value: new Color(solar ? 0xffb64b : id === 'venus' ? 0xffba58 : 0xff937c) },
+    uniforms: { tint: { value: new Color(bodies[id].isGasGiant ? bodyColors[id] : solar ? 0xffb64b : id === 'venus' ? 0xffba58 : 0xff937c) },
       edge: { value: Math.sqrt(1 - 1 / outer ** 2) } },
     vertexShader: `varying vec3 n; varying vec3 eye;
       #include <common>
@@ -69,13 +72,13 @@ function rim(id, geometry) {
 }
 
 export function createPlanets(scene) {
-  const items = ['mars', 'venus', 'sun'].map(id => {
+  const items = ['sun', ...planets.filter(id => id !== 'earth')].map(id => {
     let mounted;
     const proxy = distantBody(scene, id);
     return (snapshot, camera, origin, map, quality = presets.default) => {
       const active = ownsSurface(id, snapshot.dominantBody);
       const center = earthCenteredBody(id, snapshot.time).position;
-      proxy(!active && (map || snapshot.dominantBody === 'sun'), center, origin);
+      proxy(!active && (map || snapshot.dominantBody === 'sun'), center, origin, map);
       if (!active) {
         mounted?.dispose();
         mounted = null;
@@ -100,6 +103,8 @@ function mountPlanet(scene, id) {
   const halo = rim(id, geometry);
   const group = new Group();
   group.add(globe, halo);
+  const rings = id === 'saturn' && createSaturnRings(radius);
+  if (rings) group.add(rings.mesh);
   scene.add(group);
   let patches, resolution, albedo;
   const update = (snapshot, camera, origin, center, quality) => {
@@ -141,6 +146,7 @@ function mountPlanet(scene, id) {
     if (id !== 'sun' && !simple) {
       material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
     }
+    if (rings) rings.sunlight.copy(parentState(id, snapshot.time).position).negate().normalize();
     group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
     globe.rotation.y = (snapshot.time % rotationPeriod) * 2 * Math.PI / rotationPeriod;
     globe.visible = !nearby;
@@ -151,6 +157,7 @@ function mountPlanet(scene, id) {
   };
   return { update, dispose() {
     patches?.dispose();
+    if (rings) rings.dispose();
     group.removeFromParent();
     halo.material.dispose();
     material.dispose();

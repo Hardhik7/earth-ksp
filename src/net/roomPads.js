@@ -14,7 +14,7 @@ export function flightPresence(s, callsign, limit) {
   }
   const powered = s.throttle > 0 || s.liquidThrust + s.solidThrust > 0;
   const reason = powered ? 'under thrust' : limit <= 4 ? 'in atmosphere or limited to physics warp' : '';
-  return { callsign, pad, reason, powered, soi: s.dominantBody };
+  return { callsign, pad, reason, powered, maxRate: Number.isFinite(limit) ? limit : undefined, soi: s.dominantBody };
 }
 
 export function padMessage(locks, id, self) {

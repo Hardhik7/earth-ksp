@@ -1,3 +1,4 @@
+import { bodies } from './solarSystem.js';
 import { dockingTranslation } from './docking.js';
 import { rcsSegment } from './rcs.js';
 import { poweredSegment } from '../rocket/feeds.js';
@@ -12,7 +13,7 @@ import { contactTime, impactPosition } from './events.js';
 import { gravity } from './gravity.js';
 import { recordImpulse } from './maneuver.js';
 import { integrate } from './rk4.js';
-import { canopyArea, inflationAfter, packStageIndex, updateChute, recordFlight, resolveContact, updateThermal } from './recovery.js';
+import { destroyVehicle, canopyArea, inflationAfter, packStageIndex, updateChute, recordFlight, resolveContact, updateThermal } from './recovery.js';
 import { add, dot, length, rotate, rotateLocal, scale, unit } from './vectors.js';
 
 export function followGround(body, dt) {
@@ -30,6 +31,11 @@ export function rotateGround(body, rotation) {
 }
 
 export function advanceFlight(state, dt, commands = {}) {
+  const primary = bodies[state.dominantBody ?? 'earth'];
+  if (primary.isGasGiant && length(state.position) <= primary.radius) {
+    destroyVehicle(state, 'Atmospheric Crush');
+    return 0;
+  }
   const diameter = dragDiameter(state);
   const cheats = state.cheats ?? {};
   const infiniteFuel = Boolean(cheats.infiniteFuel);
@@ -65,7 +71,7 @@ export function advanceFlight(state, dt, commands = {}) {
       end = sample(duration);
     }
     const contact = contactTime(start, end, duration, sample, epoch, state.dominantBody,
-      (position, t) => supportDepth(state, position, attitudeAt(t)), siteId);
+      primary.isGasGiant ? undefined : (position, t) => supportDepth(state, position, attitudeAt(t)), siteId);
     const final = contact === null ? end : sample(contact);
     const flown = contact ?? duration;
     const finalRate = rateAt(flown);
@@ -90,7 +96,9 @@ export function advanceFlight(state, dt, commands = {}) {
     const priorCenter = state.comY;
     Object.assign(state, massProperties(state));
     const shiftedPosition = add(state.position, scale(rotate(thrustAxis, finalAttitude), state.comY - priorCenter));
-    if (contact !== null && !state.crashed) {
+    if (contact !== null && primary.isGasGiant) {
+      destroyVehicle(state, 'Atmospheric Crush');
+    } else if (contact !== null && !state.crashed) {
       resolveContact(state, epoch + contact);
       state.position = impactPosition(shiftedPosition, epoch + contact, state.dominantBody, supportDepth(state, shiftedPosition), siteId);
       if (state.landed) {

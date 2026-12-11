@@ -87,7 +87,7 @@ export function recordFlight(state, properAcceleration = 0) {
   }
 }
 
-function destroyVehicle(state, result) {
+export function destroyVehicle(state, result) {
   state.mission.result = result;
   state.ignited = {};
   state.crashed = true;

@@ -19,7 +19,12 @@ export function setFlightHudHidden(flight, hidden) {
 
 export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, setSas, setVelocityMode, toggleMute, cycleFocus, toggleLegs }) {
   const pad = get('pad');
-  const orbit = get('orbit');
+  const preset = get('orbit-preset');
+  preset.addEventListener('change', () => {
+    setStart(preset.value === 'orbit' ? true : preset.value);
+    preset.value = '';
+    preset.blur();
+  });
   const sas = get('sas');
   const sasState = get('sas-state');
   const sasActiveMode = get('sas-active-mode');
@@ -44,9 +49,6 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
 
   const clickables = [
     [pad, () => setStart(false)],
-    [orbit, () => setStart(true)],
-    [get('mars-orbit'), () => setStart('mars-orbit')],
-    [get('lunar-orbit'), () => setStart('lunar-orbit')],
     ...(rendezvous ? [[rendezvous, () => setStart('rendezvous')]] : []),
     [get('map-focus'), cycleFocus],
     [get('leg-control'), toggleLegs],
@@ -136,9 +138,6 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     setProperty(sasActiveMode, 'textContent', sasModeLabels[snapshot.sasMode] ?? '◎ STB');
     setAttribute(sas, 'aria-pressed', snapshot.sas);
     setAttribute(pad, 'aria-pressed', !orbitStart);
-    setAttribute(orbit, 'aria-pressed', orbitStart === true);
-    setAttribute(get('mars-orbit'), 'aria-pressed', orbitStart === 'mars-orbit');
-    setAttribute(get('lunar-orbit'), 'aria-pressed', orbitStart === 'lunar-orbit');
     if (rendezvous) setAttribute(rendezvous, 'aria-pressed', orbitStart === 'rendezvous');
     put(get('soi'), 'SOI: ' + snapshot.dominantBody.toUpperCase());
     const legs = get('leg-control');
@@ -155,7 +154,8 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
         : mode === 'maneuver' ? !hasManeuver : false;
     }
     const base = getLaunchSite(snapshot.selectedLaunchSiteId);
-    const location = orbitStart === 'mars-orbit' ? 'Mars orbit start / 300 km' : orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
+    const location = orbitStart === 'saturn-orbit' ? 'Saturn orbit / 80,000 km'
+      : orbitStart === 'mars-orbit' ? 'Mars orbit start / 300 km' : orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
       : orbitStart === 'rendezvous' ? 'Rendezvous start · 500 km (30 m)'
       : orbitStart ? 'Circular orbit start · 500 km'
       : `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;

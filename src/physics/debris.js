@@ -73,6 +73,10 @@ export function advanceDebris(debris, dt, epoch, vehicle, launchSiteId) {
   const depth = (position, t) => debris.nodes ? hullDepth(debris.nodes, debris.pivot, position, attitudeAt(t), debris.legsDeployed) : 0;
   const contact = contactTime(debris, end, dt, sample, epoch, body, depth, launchSiteId);
   if (contact !== null) {
+    if (bodies[body ?? 'earth'].isGasGiant) {
+      debris.crushed = true;
+      return;
+    }
     const { position } = sample(contact);
     debris.position = impactPosition(position, epoch + contact, body, depth(position, contact), launchSiteId);
     debris.attitude = attitudeAt(contact);
@@ -92,7 +96,7 @@ export function advanceDebris(debris, dt, epoch, vehicle, launchSiteId) {
 
 export function coastDebris(debris, duration, epoch, vehicle, launchSiteId) {
   let elapsed = 0;
-  while (elapsed < duration && !debris.landed) {
+  while (elapsed < duration && !debris.landed && !debris.crushed) {
     const remaining = duration - elapsed;
     // Tumble gives a time-dependent contact radius. Integrate the final hull
     // length above the Moon so a fast coast cannot bury the detached mesh.

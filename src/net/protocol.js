@@ -1,5 +1,7 @@
 import { DEFAULT_LAUNCH_SITE_ID, getLaunchSite, isLaunchSiteId } from '../physics/launchSites.js';
 
+import { bodies } from '../physics/solarSystem.js';
+
 // Wire version 1. Little-endian doubles followed by a compact UTF-8 metadata tuple.
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -53,7 +55,7 @@ export function decodeState(packet, sender) {
   try {
     const [peerId, callsign, soi, flags, craftRevision, activeEngines, launchSiteId = DEFAULT_LAUNCH_SITE_ID, roomMode = 'subspace'] =
       JSON.parse(decoder.decode(packet.subarray(113)));
-    if (peerId !== sender || !shortText(callsign) || !shortText(craftRevision) || !['earth','moon','mars','venus','sun'].includes(soi)
+    if (peerId !== sender || !shortText(callsign) || !shortText(craftRevision) || !Object.hasOwn(bodies, soi)
       || !['subspace', 'hardcore'].includes(roomMode) || !Array.isArray(activeEngines) || !activeEngines.every(shortText) || !isLaunchSiteId(launchSiteId)) return;
     return {peerId, callsign, soi, roomMode, craftRevision, activeEngines, launchSiteId, landed: !!(flags & 1), crashed: !!(flags & 2),
       legsDeployed: !!(flags & 4), simTime: n[0], position: xyz(n, 1), velocity: xyz(n, 4),

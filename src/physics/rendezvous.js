@@ -31,7 +31,7 @@ export function closestApproach(craft, target, delay = 0) {
     const edge = (i === 1 && middle < next.distance - 1e-6) || (i === slices && next.distance < middle - 1e-6);
     if (interior || edge) {
       let lo = (edge ? i-1 : i-2)*step, hi = i*step;
-      for (let j = 0; j < 52; j++) {
+      for (let j = 0; j < 80 && hi - lo > 1e-7; j++) {
         const third = (hi-lo)/3;
         if (sample(lo+third).distance <= sample(hi-third).distance) hi -= third;
         else lo += third;
