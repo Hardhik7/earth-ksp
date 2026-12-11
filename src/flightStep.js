@@ -1,3 +1,5 @@
+import { WARP_RATES as warpRates } from './net/hardcore.js';
+import { rotateEvaFrame } from './physics/eva.js';
 import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './physics/constants.js';
 import { advanceSimTime } from './dev/godMode.js';
 
@@ -8,6 +10,7 @@ export function relocateOnPad(sim, pad) {
   sim.mutateState(state => {
     const angle = getLaunchSite(pad).longitudeRadians - getLaunchSite(state.selectedLaunchSiteId).longitudeRadians;
     rotateGround(state, angle);
+    rotateEvaFrame(state, angle);
     state.selectedLaunchSiteId = pad;
     state.holdAttitude = null;
   });
@@ -69,4 +72,16 @@ export function flyFrame(sim, axes, warp, backlog, room, elapsed, joining) {
     }
   }
   return {warp, backlog, simulated};
+}
+
+export function changeWarp(simulation, multiplayer, warp, direction) {
+  simulation.cancelBurnWarp();
+  const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
+  const requested = Math.min(warpRates[index], simulation.maxRailsRate);
+  if (multiplayer.room) {
+    if (direction < 0 && multiplayer.count) multiplayer.room.stop();
+    else multiplayer.room.propose(multiplayer.count ? requested : Math.min(requested, simulation.warpLimit()));
+    return warp;
+  }
+  return Math.min(requested, simulation.warpLimit());
 }

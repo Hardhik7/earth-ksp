@@ -42,7 +42,8 @@ export function flightSnapshot(state) {
     gForce = dot(add(drag, scale(axis, totalThrust / totalMass)), axis) / SURFACE_GRAVITY;
   }
   return {
-    ...state, dockingModeAvailable: canUseDockingMode(state), docking: dockingGeometry(state), monopropellant: monoSupply(state),
+    ...state, eva: state.eva && { ...state.eva, position: { ...state.eva.position }, velocity: { ...state.eva.velocity },
+      thrustDirection: { ...state.eva.thrustDirection }, up: { ...state.eva.up }, facing: { ...state.eva.facing } }, dockingModeAvailable: canUseDockingMode(state), docking: dockingGeometry(state), monopropellant: monoSupply(state),
     engines: state.crashed || state.docked ? [] : engines,
     propellant: { ...state.propellant }, ignited: { ...state.ignited },
     mission: { ...state.mission },

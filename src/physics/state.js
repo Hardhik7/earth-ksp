@@ -32,7 +32,7 @@ export function createState(orbit = false, vehicle = stages, launchSiteId) {
   const altitude = spawn ? spawn.altitude : PAD_HEIGHT;
   const position = spawn ? spawn.position : launchSitePosition(selectedLaunchSiteId, 0, PAD_HEIGHT);
   const state = {
-    dominantBody, selectedLaunchSiteId, legsDeployed: false,
+    dominantBody, selectedLaunchSiteId, eva: null, legsDeployed: false,
     position,
     velocity: spawn ? spawn.velocity : groundVelocity(position, dominantBody),
     attitude: spawn ? spawn.attitude : launchAttitude(selectedLaunchSiteId),

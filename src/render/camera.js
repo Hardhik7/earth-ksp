@@ -80,10 +80,13 @@ export function createCamera(canvas, isBlocked = () => false) {
     zoomByFocus: { Rocket: 1, Earth: 1, Moon: 1 }, focus: 'Rocket',
   };
 
+  const evaTarget = new Vector3();
+  let evaZoom = 8, evaBlend = 0, evaActive = false;
   let mapActive = false, hasFlightDir = false, flightModeChanged = false;
   let shakeLevel = 0, shakeHighFreq = 0, shakePhase = 0;
 
   function reset(orbit, height = 71, aim = null) {
+    evaZoom = 8; evaBlend = 0; evaActive = false; evaTarget.set(0, 0, 0);
     flight.mode = 'horizon';
     flight.azimuth = orbit ? DEFAULT_MAP_AZIMUTH : 0.95 - Math.PI;
     flight.elevation = orbit ? DEFAULT_MAP_ELEVATION : 0.14;
@@ -132,7 +135,8 @@ export function createCamera(canvas, isBlocked = () => false) {
       const current = mapState.zoomByFocus[mapState.focus] ?? 1;
       mapState.zoomByFocus[mapState.focus] = clamp(current * ratio, 1e-6, 1e6);
     } else {
-      flight.distance = clamp(flight.distance * ratio, 9, 27_000_000);
+      if (evaActive) evaZoom = clamp(evaZoom * ratio, 4, 25);
+      else flight.distance = clamp(flight.distance * ratio, 9, 27_000_000);
     }
   });
 
@@ -240,7 +244,15 @@ export function createCamera(canvas, isBlocked = () => false) {
     if (radial.lengthSq() < 1e-12) radial.set(1, 0, 0);
     else radial.normalize();
 
-    const activeUp = flight.mode === 'orbital' ? NORTH_VEC : radial;
+    evaActive = Boolean(snap?.eva);
+    const blend = 1 - Math.exp(-8 * dt);
+    evaBlend += ((evaActive ? 1 : 0) - evaBlend) * blend;
+    if (evaBlend < 1e-7) evaBlend = 0;
+    if (evaActive) {
+      radial.copy(snap.eva.up);
+      evaTarget.copy(snap.eva.position).sub(relPos).addScaledVector(radial, 1.1);
+    }
+    const activeUp = !evaActive && flight.mode === 'orbital' ? NORTH_VEC : radial;
     if (flightModeChanged && hasFlightDir) {
       buildOrbitBasis(activeUp, basisRight, basisForward, basisUp);
       const upDot = clamp(lastFlightDir.dot(basisUp), -1, 1);
@@ -253,9 +265,10 @@ export function createCamera(canvas, isBlocked = () => false) {
     }
     flightModeChanged = false;
 
-    target.copy(radial).multiplyScalar(targetHeight);
+    target.copy(radial).multiplyScalar(targetHeight).lerp(evaTarget, evaBlend);
     lastFlightDir.copy(
-      applyOrbitPose(target, activeUp, flight.azimuth, flight.elevation, flight.distance, moonPos, mapExtent, true),
+      applyOrbitPose(target, activeUp, flight.azimuth, evaActive ? Math.max(0.12, flight.elevation) : flight.elevation,
+        flight.distance * (1 - evaBlend) + evaZoom * evaBlend, moonPos, mapExtent, true),
     );
     hasFlightDir = true;
     return worldOut.copy(cameraWorld);

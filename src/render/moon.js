@@ -69,7 +69,7 @@ export function createMoon(scene, sun, quality = presets.default) {
     surface(camRel, originRel, moon.angle);
     scatter(camera, origin, moon, camAlt, Boolean(flight?.mapActive));
     if (!flight?.mapActive && alt < 25_000) {
-      terrain.update(moon.position, origin, camRel, moon.angle, sun, flight?.quality ?? quality);
+      terrain.update(moon.position, origin, camRel, moon.angle, sun, flight?.quality ?? quality, flight?.eva, flight?.landed, material.uniforms.uMoonAlbedo.value);
     } else {
       terrain.hide();
     }

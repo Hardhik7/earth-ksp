@@ -24,6 +24,7 @@ import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './
 import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
 import { dockingGeometry, dockingStep, followDock, toggleDockingMode, undock } from './docking.js';
 import { flightSnapshot } from './flightSnapshot.js';
+import { canEva, evaCommand, stepEva } from './eva.js';
 const clamp01 = n => Math.max(0, Math.min(1, n));
 export function createSimulation(orbit = false, vehicle, launchSiteId) {
   const sim = simulateFlight(createState(orbit, vehicle ?? (orbit === 'rendezvous' ? rendezvousCraft : undefined), launchSiteId));
@@ -63,7 +64,7 @@ export function simulateFlight(initialState) {
     return true;
   }
   function applyCommands(commands) {
-    if (state.crashed) return;
+    if (state.crashed || evaCommand(state, commands)) return;
     if (commands.toggleRcs) { state.rcs = !state.rcs; state.rcsFiring = null; }
     if (commands.toggleDockingMode) { targets.update(); toggleDockingMode(state); }
     if (commands.toggleFine) state.fine = !state.fine;
@@ -125,10 +126,13 @@ export function simulateFlight(initialState) {
     rails = null;
     reachedRailsBoundary = false;
     applyCommands(commands);
+    const evaControls = commands;
+    if (state.eva) commands = {};
     targets.update();
     let remaining = dt;
     while (remaining > 0) {
       const slice = Math.min(PHYSICS_STEP, remaining);
+      if (state.eva && !state.cheats?.freezePhysics) stepEva(state, evaControls, slice);
       if (state.crashed) {
         if (state.mission.result === 'Crash') followGround(state, slice);
         updateDebris(advanceDebris, slice);
@@ -137,7 +141,7 @@ export function simulateFlight(initialState) {
         remaining -= slice;
         continue;
       }
-      if (!state.docked && !state.cheats?.freezePhysics) dockingStep(state, slice);
+      if (!state.eva && !state.docked && !state.cheats?.freezePhysics) dockingStep(state, slice);
       if (state.docked) {
         if (!state.cheats?.freezePhysics) {
           updateDebris(advanceDebris, slice);
@@ -156,6 +160,7 @@ export function simulateFlight(initialState) {
         state.attitude = rotateLocal(state.attitude, state.angularVelocity, slice);
       } else {
         const flown = advanceFlight(state, slice, commands);
+        if (state.eva && !canEva(state)) state.eva = null;
         updateDebris(advanceDebris, flown);
         state.time += flown;
         if (state.crashed) {
@@ -170,6 +175,7 @@ export function simulateFlight(initialState) {
     }
   }
   function warpLimit(input = {}) {
+    if (state.eva) return 1;
     if (state.docked || (state.rcs && (input.translation || state.rcsFiring)) || dockingGeometry(state)?.distance < 150) return RAILS_WARP_THRESHOLD;
     if (state.crashed || state.cheats?.freezePhysics || (state.cheats?.gravityMultiplier ?? 1) !== 1) {
       return RAILS_WARP_THRESHOLD;
@@ -186,7 +192,7 @@ export function simulateFlight(initialState) {
   }
   function advanceRails(duration, input = {}) {
     warpInterrupted = false;
-    if (duration <= 0 || warpLimit(input) === RAILS_WARP_THRESHOLD) return 0;
+    if (duration <= 0 || warpLimit(input) <= RAILS_WARP_THRESHOLD) return 0;
     // An armed maneuver slews in ordinary fixed-step flight before entering rails.
     const began = state.time;
     if (!rails && burnWarpStop !== null && state.sasMode === 'maneuver') {
@@ -243,6 +249,7 @@ export function simulateFlight(initialState) {
     burnWarpStop = null;
     const fuel = [...state.fuel], solids = [...state.solids];
     fn(state);
+    if (state.eva && (!canEva(state) || state.eva.body !== state.dominantBody)) state.eva = null;
     if (state.fuel.some((v, i) => v !== fuel[i]) || state.solids.some((v, i) => v !== solids[i])) importTotals(state);
     syncTotals(state);
     Object.assign(state, massProperties(state));
@@ -257,6 +264,7 @@ export function simulateFlight(initialState) {
         planets.every(id => length(sub(state.position, parentState(id, state.time).position)) > 2 * bodies[id].soi)) return 10_000_000;
       return length(state.position) > body.radius * 2 ? 1_000_000 : 100_000;
     },
+    get onEva() { return Boolean(state.eva); },
     get time() { return state.time; }, get warpInterrupted() { return warpInterrupted; },
     get dockingMode() { if (state.dockingMode) targets.update(); return state.dockingMode; },
     get burnWarpArmed() { return burnWarpStop !== null; }, cancelBurnWarp() { burnWarpStop = null; },

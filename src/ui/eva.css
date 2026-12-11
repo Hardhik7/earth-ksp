@@ -1,0 +1,27 @@
+.eva-console { position: absolute; bottom: max(14px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 10; pointer-events: auto; }
+.eva-console:not(:has(.eva-bar:not([hidden]))) { bottom: auto; top: 4.9rem; }
+.eva-console button { background: #17313e; color: #ecf5f4; border: 1px solid #5c8087; border-radius: 5px; padding: .5rem .65rem; }
+.eva-console button[aria-pressed=true] { background: #255e58; border-color: var(--mint); }
+.eva-console button:disabled { opacity: .48; }
+.eva-console > [data-action=enter] { font-weight: 700; letter-spacing: .08em; border-color: var(--mint); }
+.eva-bar { display: flex; align-items: center; gap: .45rem; padding: .55rem; white-space: nowrap; }
+.eva-bar label { font-size: .76rem; } .eva-bar meter { display: block; width: 100%; }
+.eva-bar strong { color: var(--mint); }
+.eva-plaque { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 17rem; padding: .75rem; }
+.eva-plaque label { display: grid; gap: .2rem; margin-bottom: .4rem; }
+.eva-plaque input,.eva-plaque textarea { font: inherit; width: 100%; box-sizing: border-box; }
+.eva-site { position: absolute; z-index: 5; transform: translate(-50%,-100%); max-width: 16rem; padding: .25rem .5rem; background: #102732e8; color: #edfff8; border-radius: 3px; font-size: .78rem; pointer-events: auto; overflow-wrap: anywhere; }
+.eva-console [hidden],.eva-console[hidden],.hud-hidden .eva-console,.hud-hidden .eva-site,.eva-touch,
+.on-eva :is(.flight-instruments,.staging-stack,.flight-sidebar,#mission-summary,.touch-throttle,.touch-steering,#flight-data,#mobile-telemetry) { display: none !important; }
+@media (pointer: coarse),(max-width:920px) {
+  .eva-bar { flex-wrap: wrap; justify-content: center; width: min(92vw,39rem); }
+  .eva-bar strong { display: none; }
+  .eva-console button { min-height: 36px; padding: .35rem .5rem; }
+  .on-eva .eva-touch { position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%); width: 94vw;
+    display: flex !important; justify-content: space-between; align-items: end; pointer-events: none; }
+  .eva-touch button { pointer-events: auto; touch-action: none; user-select: none; }
+  .eva-pad { display: grid; grid-template-columns: repeat(3,40px); }
+  .eva-pad button:first-child { grid-column: 2; } .eva-pad button:nth-child(2) { grid-column: 1; }
+  .eva-plaque { z-index: 2; }
+}
+.interface:has(#mission-summary:not([hidden])) .eva-console:has(.eva-bar[hidden]) { top: 7.4rem; }

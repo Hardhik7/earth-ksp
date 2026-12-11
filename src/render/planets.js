@@ -175,7 +175,7 @@ function mountPlanet(scene, id) {
       patches ??= createSurfacePatches(scene, material, radius);
       patches(relativeCamera, sub(origin, center), globe.rotation.y);
     } else if (patches) { patches.dispose(); patches = null; }
-    terrain?.update(center, origin, relativeCamera, globe.rotation.y, sunlight, quality);
+    terrain?.update(center, origin, relativeCamera, globe.rotation.y, sunlight, quality, snapshot.eva, snapshot.landed, visual ? visual.albedo : albedo);
   };
   return { update, dispose() {
     patches?.dispose();

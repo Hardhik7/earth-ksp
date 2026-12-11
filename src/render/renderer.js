@@ -1,3 +1,4 @@
+import { createEvaView } from './evaView.js';
 import { createFrameGate } from './frameGate.js';
 import { createEarthSystem } from './scene.js';
 import { createShadowUpdates } from './shadowUpdates.js';
@@ -75,7 +76,7 @@ export function computeVeryLowSkyColor(dominantBody, altitude, sunDot, mapActive
   return outColor.setRGB(cfg.r * factor, cfg.g * factor, cfg.b * factor);
 }
 
-export function createRenderer(container, placeNode, isBlocked = () => false) {
+export function createRenderer(container, placeNode, isBlocked = () => false, flagStore) {
   const renderer = new WebGLRenderer(getRendererOptions(graphics.quality));
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'Interactive 3D flight view');
@@ -108,6 +109,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const sunSky = createSun(scene, sun.position);
   const trajectory = createTrajectory(scene);
   const project = createProjection(camera);
+  const evaView = flagStore && createEvaView(scene, flagStore, project);
   const launchpads = createMapLaunchpads(document.getElementById('map-layer'), project);
   const projection = new Vector3();
   const lookDir = new Vector3(0, 0, -1);
@@ -202,7 +204,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       mapActive,
     });
     system.moon?.(cameraPosition, origin, map.moon, {
-      shadows: quality.shadows,
+      landed: snapshot.landed && snapshot.dominantBody === 'moon', eva: snapshot.dominantBody === 'moon' ? snapshot.eva : null, shadows: quality.shadows,
       vehicleHeight: height,
       mapActive,
       quality,
@@ -220,6 +222,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
     camera.updateMatrixWorld();
+    evaView?.(snapshot, origin, delta, quality, options.hudHidden || mapActive);
     launchpads(mapActive, options.hudHidden, snapshot, cameraPosition, origin);
     remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
     if (quality.atmosphereRim === false) {

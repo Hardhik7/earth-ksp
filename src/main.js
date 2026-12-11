@@ -1,3 +1,6 @@
+import { createFlagStore } from './physics/flagSites.js';
+import { createEvaHud } from './ui/evaHud.js';
+import { bindStation } from './ui/stationButton.js';
 import { createMultiplayer } from './net/multiplayer.js';
 import { createMultiplayerUi } from './ui/multiplayerUi.js';
 import { compileCraft } from './rocket/assembly.js';
@@ -24,9 +27,8 @@ import { createOrbitMap } from './ui/orbitMap.js';
 import { createEngineAudio } from './audio/engineAudio.js';
 import { applyTeleport, DEFAULT_CHEATS } from './dev/godMode.js';
 import { bindGodUi } from './dev/flightGodUi.js';
-import { alignFlight, flyFrame, relocateOnPad } from './flightStep.js';
+import { alignFlight, changeWarp, flyFrame, relocateOnPad } from './flightStep.js';
 import { createWarpVoteUi, avoidOccupiedPad } from './ui/warpVoteUi.js';
-import { WARP_RATES as warpRates } from './net/hardcore.js';
 import { startFlightLoop } from './flightLoop.js';
 import { MOBILE_LAYOUT } from './render/graphicsSettings.js';
 import { createMobileLauncher } from './ui/mobileLauncher.js';
@@ -128,6 +130,7 @@ function start() {
     setHudHidden,
     toggleGodMode: () => godUi.toggle(),
     toggleFreeCam: () => {
+      if (simulation?.onEva) return;
       controls.reset();
       renderer?.toggleFreeCam?.();
     },
@@ -141,32 +144,25 @@ function start() {
     inBuilder: () => !vab.hidden,
     reset: () => setStart(false),
     toggleMap: () => {
+      if (simulation?.onEva) return;
       mapView = !mapView;
       if (mapView) hud.hideCameraToast();
     },
     toggleMute: () => audio.setMuted(!audio.isMuted()),
-    changeWarp: direction => {
-      simulation.cancelBurnWarp();
-      const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
-      const requested = Math.min(warpRates[index], simulation.maxRailsRate);
-      if (multiplayer.room) {
-        if (direction < 0 && multiplayer.count) multiplayer.room.stop();
-        else multiplayer.room.propose(multiplayer.count ? requested : Math.min(requested, simulation.warpLimit()));
-        return;
-      }
-      warp = Math.min(requested, simulation.warpLimit());
-    },
+    changeWarp: direction => { warp = changeWarp(simulation, multiplayer, warp, direction); },
   };
   const controls = createControls(actions);
+  let storage;
+  try { storage = window.localStorage; } catch { /* Storage may be unavailable in private windows. */ }
+  const flagStore = createFlagStore(storage);
+  const evaHud = createEvaHud(flight, () => simulation, flagStore, () => {
+    controls.reset(); mapView = false; renderer?.exitFreeCam(); warp = 1;
+  });
   const perfHud = createPerfHud(() => renderer?.getPerfInfo?.());
   const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
   const hud = createHud({ setStart, ...actions, toggleSas: controls.toggleSas, setSas: controls.setSas, setVelocityMode: controls.setVelocityMode });
-  const stationButton = document.getElementById('station-toggle');
-  stationButton.onclick = () => {
-    if (multiplayer.targetId) multiplayer.target(multiplayer.targetId, simulation.time);
-    simulation.targets.toggleStation();
-  };
+  const stationHud = bindStation(multiplayer, () => simulation);
   const navball = createNavball(document.getElementById('attitude-ball'));
   const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin), name => { focusIndex = focuses.indexOf(name); });
   function doTeleport(patch, resetCam = true) {
@@ -209,7 +205,7 @@ function start() {
     setHudHidden(false);
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
-    }, actions.inBuilder);
+    }, actions.inBuilder, flagStore);
     startVehicle(nextOrbit);
     flight.focus({ preventScroll: true });
   }
@@ -247,6 +243,7 @@ function start() {
     backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
+    if (simulation.onEva) axes.evaInput = evaHud.input();
     const cameraBasis = mapView ? null : renderer?.getCameraBasis?.();
     if (cameraBasis) axes.cameraBasis = cameraBasis;
     command(commands);
@@ -264,8 +261,7 @@ function start() {
     const peers = multiplayer.roster(snapshot.time);
     multiplayerUi(peers, now);
     if (snapshot.station) peers.push(snapshot.station);
-    const stationLabel = snapshot.station ? 'Clear Station' : 'Spawn Target Station';
-    if (stationButton.textContent !== stationLabel) stationButton.textContent = stationLabel;
+    stationHud(snapshot); evaHud.update(snapshot);
     mobileHud(snapshot, now);
     dockingHud(snapshot, cameraBasis);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);

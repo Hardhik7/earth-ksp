@@ -1,5 +1,6 @@
+import { rotateEvaFrame } from '../physics/eva.js';
 import { supportDepth } from '../rocket/massProperties.js';
-import { bodyGM, bodyRadius, moonAt } from '../physics/bodies.js';
+import { bodyGM, bodyRadius, moonAt, spinRate } from '../physics/bodies.js';
 import { ATMOSPHERE_TOP, EARTH_GM, EARTH_RADIUS, MOON_GM, MOON_RADIUS, MOON_SOI } from '../physics/constants.js';
 import { earthAngle, groundVelocity, localFrame, rotateEarth } from '../physics/earthFrame.js';
 import { followGround } from '../physics/flight.js';
@@ -212,7 +213,7 @@ export function buildCameraTeleport(freeCamPos, time = 0) {
 
 /** Apply a teleport state patch to an active simulation state. */
 export function applyTeleport(state, patch) {
-  Object.assign(state, { docked: false, cooldownUntil: 0, rcsFiring: null });
+  Object.assign(state, { eva: null, docked: false, cooldownUntil: 0, rcsFiring: null });
   state.dominantBody = patch.dominantBody;
   if (patch.selectedLaunchSiteId) state.selectedLaunchSiteId = patch.selectedLaunchSiteId;
   state.position = { ...patch.position };
@@ -250,6 +251,9 @@ export function applyTeleport(state, patch) {
 /** Advance simulation clock by dt seconds, rotating landed craft with the surface. */
 export function advanceSimTime(state, dt) {
   if (!Number.isFinite(dt) || dt === 0) return;
-  if (state.landed) followGround(state, dt);
+  if (state.landed) {
+    followGround(state, dt);
+    rotateEvaFrame(state, spinRate(state.dominantBody) * dt);
+  }
   state.time = Math.max(0, state.time + dt);
 }

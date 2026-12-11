@@ -1,0 +1,42 @@
+export const smoothstep = (e0, e1, x) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+export function hash3(ix, iy, iz) {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 2147483647);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function noise3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+  const l = (a, b, t) => a + (b - a) * t;
+  const c0 = l(l(hash3(ix, iy, iz), hash3(ix + 1, iy, iz), ux), l(hash3(ix, iy + 1, iz), hash3(ix + 1, iy + 1, iz), ux), uy);
+  const c1 = l(l(hash3(ix, iy, iz + 1), hash3(ix + 1, iy, iz + 1), ux), l(hash3(ix, iy + 1, iz + 1), hash3(ix + 1, iy + 1, iz + 1), ux), uy);
+  return l(c0, c1, uz);
+}
+
+export function sampleElevation(px, py, pz, b) {
+  const swell = noise3(px * 0.0011, py * 0.0011, pz * 0.0011) * 2 * b.swellAmp;
+  const rRaw = Math.abs(noise3(px * 0.0042 + 13.7, py * 0.0042 - 7.1, pz * 0.0042 + 4.3) - 0.5) * 2;
+  const ridge = (1 - rRaw) * (1 - rRaw) * b.ridgeAmp;
+  const detail = noise3(px * 0.015 - 3.2, py * 0.015 + 9.4, pz * 0.015) * 2 * (b.detailAmp ?? 1.6);
+  const cs = 680;
+  const cx = Math.floor(px / cs), cy = Math.floor(py / cs), cz = Math.floor(pz / cs);
+  const rx = (px / cs - cx) - (0.2 + 0.6 * hash3(cx, cy, cz));
+  const ry = (py / cs - cy) - (0.2 + 0.6 * hash3(cx + 19, cy, cz));
+  const rz = (pz / cs - cz) - (0.2 + 0.6 * hash3(cx, cy + 31, cz));
+  const d = Math.hypot(rx, ry, rz) / (0.18 + 0.16 * hash3(cx, cy, cz + 47));
+  const crater = d < 1.35 ? (d < 0.78 ? (d * d / 0.6084 - 1) * b.craterAmp : Math.exp(-Math.pow((d - 0.96) / 0.18, 2)) * b.craterAmp * 0.72) : 0;
+  const h = swell + ridge + detail + crater;
+  return Number.isFinite(h) ? Math.max(0, h) : 0;
+}
+
+// Both contact and rendering sample the same sphere point and touchdown footprint.
+export function paddedElevation(x, y, z, pad, biome) {
+  const distance = Math.hypot(x - pad.x, y - pad.y, z - pad.z);
+  return smoothstep(25, 85, distance) * sampleElevation(x, y, z, biome);
+}

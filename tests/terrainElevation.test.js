@@ -36,9 +36,11 @@ test('surfaceTerrain preserves sub-millimeter Float64 patch placement at Venus r
   assert.ok(Math.abs(group.position.y) < 1e-6 && Math.abs(group.position.z) < 1e-6);
 
   const frag = mesh.material.fragmentShader;
-  assert.match(frag, /mat2\(0\.8,\s*-0\.6,\s*0\.6,\s*0\.8\)/);
-  assert.match(frag, /smoothstep\(6350\.0,\s*5000\.0,\s*vEdgeDist\)/);
+  assert.match(frag, /mat2\(0\.8,\s*0\.6,\s*-0\.6,\s*0\.8\)/);
+  assert.match(frag, /1\.0 - smoothstep\(2200\.0,\s*6350\.0,\s*vPatchDist\)/);
+  assert.match(frag, /atan\(-pDir\.z,\s*pDir\.x\)/);
   assert.match(frag, /#include <colorspace_fragment>/);
-  assert.doesNotMatch(frag.slice(frag.indexOf('float fbm('), frag.indexOf('float sunElev')), /\bstep\s*\(/);
+  assert.doesNotMatch(frag.slice(frag.indexOf('float fbm('), frag.indexOf('void main(')), /\bstep\s*\(/);
+  assert.equal(mesh.material.uniforms.uHasPlanetMap.value, 0);
   terrain.dispose();
 });
