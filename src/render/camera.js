@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { orbitGestures } from './orbitGestures.js';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
+import { framesIlluminatedGlobe } from '../physics/orbitPresets.js';
 import { AU, bodies } from '../physics/solarSystem.js';
 import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 import { NORTH_AXIS } from '../physics/earthFrame.js';
@@ -87,7 +88,7 @@ export function createCamera(canvas, isBlocked = () => false) {
     flight.azimuth = orbit ? DEFAULT_MAP_AZIMUTH : 0.95 - Math.PI;
     flight.elevation = orbit ? DEFAULT_MAP_ELEVATION : 0.14;
     flight.distance = Math.max(16, height * (orbit ? 1.77 : 1.94));
-    if (orbit === 'saturn-orbit') flight.elevation = CAMERA_MAX_ELEVATION;
+    if (framesIlluminatedGlobe(orbit)) flight.elevation = CAMERA_MAX_ELEVATION;
     if (orbit === 'rendezvous') {
       flight.azimuth = Math.PI - 0.18;
       flight.elevation = 0.12;

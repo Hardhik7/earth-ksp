@@ -6,6 +6,7 @@ import { createRecoveryHud } from './ui/recoveryHud.js';
 import './ui/recovery.css';
 import { stackHeight } from './rocket/vehicle.js';
 import { PHYSICS_STEP } from './physics/constants.js';
+import { isOrbitPreset } from './physics/orbitPresets.js';
 import { createSimulation } from './physics/simulation.js';
 import { createRenderer } from './render/renderer.js';
 import { createHangar } from './render/hangar.js';
@@ -40,7 +41,7 @@ function start() {
   let renderer;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
-  let orbitStart = ['lunar-orbit', 'mars-orbit', 'saturn-orbit'].includes(view) ? view : view === 'orbit';
+  let orbitStart = isOrbitPreset(view) ? (view === 'orbit' ? true : view) : false;
   const focuses = ['Rocket', 'Earth', 'Moon', 'Sun', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
   let focusIndex = 0;
   let simulation;

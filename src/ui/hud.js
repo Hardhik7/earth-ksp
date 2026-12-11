@@ -1,4 +1,5 @@
 import { getLaunchSite } from '../physics/launchSites.js';
+import { orbitPresetLocation } from '../physics/orbitPresets.js';
 import { setAttribute, setProperty } from './dom.js';
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const get = id => document.getElementById(id);
@@ -154,11 +155,8 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
         : mode === 'maneuver' ? !hasManeuver : false;
     }
     const base = getLaunchSite(snapshot.selectedLaunchSiteId);
-    const location = orbitStart === 'saturn-orbit' ? 'Saturn orbit / 80,000 km'
-      : orbitStart === 'mars-orbit' ? 'Mars orbit start / 300 km' : orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
-      : orbitStart === 'rendezvous' ? 'Rendezvous start · 500 km (30 m)'
-      : orbitStart ? 'Circular orbit start · 500 km'
-      : `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;
+    const location = orbitPresetLocation(orbitStart)
+      ?? `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;
     put(site, location);
     put(mobileSite, location);
     setAttribute(site, 'title', orbitStart ? location : base.name);
