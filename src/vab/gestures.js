@@ -1,4 +1,6 @@
 export function bindGestures(canvas, { point, orbit, click, cancel, draw, hit, grab, release, outside }) {
+  const ctrl = new AbortController();
+  const listen = (el, type, fn) => el?.addEventListener(type, fn, { signal: ctrl.signal });
   let drag = null;
   const local = event => {
     const rect = canvas.getBoundingClientRect();
@@ -29,10 +31,10 @@ export function bindGestures(canvas, { point, orbit, click, cancel, draw, hit, g
   function abort() {
     if (drag?.moving) { cancel(); drag = null; point(null); draw(); }
   }
-  canvas.ownerDocument?.addEventListener('keydown', event => { if (event.key === 'Escape') abort(); });
-  canvas.addEventListener('contextmenu', event => { event.preventDefault(); abort(); });
-  canvas.addEventListener('mousedown', event => { if (event.button === 2) abort(); });
-  canvas.addEventListener('pointerdown', event => {
+  listen(canvas.ownerDocument, 'keydown', event => { if (event.key === 'Escape') abort(); });
+  listen(canvas, 'contextmenu', event => { event.preventDefault(); abort(); });
+  listen(canvas, 'mousedown', event => { if (event.button === 2) abort(); });
+  listen(canvas, 'pointerdown', event => {
     if (drag || !event.isPrimary || ![0, 2].includes(event.button)) return;
     drag = { id: event.pointerId, button: event.button, orbiting: false,
       startX: event.clientX, lastX: event.clientX, startY: event.clientY, lastY: event.clientY };
@@ -41,8 +43,8 @@ export function bindGestures(canvas, { point, orbit, click, cancel, draw, hit, g
     drag.part = event.button === 0 && hit?.();
     canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener('pointermove', move);
-  canvas.addEventListener('pointerup', event => {
+  listen(canvas, 'pointermove', move);
+  listen(canvas, 'pointerup', event => {
     if (drag?.id !== event.pointerId || drag.button !== event.button) return;
     move(event);
     const moving = drag.moving;
@@ -57,7 +59,8 @@ export function bindGestures(canvas, { point, orbit, click, cancel, draw, hit, g
     draw();
   });
   function clear() { abort(); drag = null; point(null); draw(); }
-  canvas.addEventListener('pointercancel', clear);
-  canvas.addEventListener('lostpointercapture', () => { if (drag) clear(); });
-  canvas.addEventListener('pointerleave', () => { if (!drag) clear(); });
+  listen(canvas, 'pointercancel', clear);
+  listen(canvas, 'lostpointercapture', () => { if (drag) clear(); });
+  return () => { ctrl.abort(); if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id); };
+  listen(canvas, 'pointerleave', () => { if (!drag) clear(); });
 }

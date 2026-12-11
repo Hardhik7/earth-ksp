@@ -1,0 +1,73 @@
+.mv, .mv-stage-label, .vab-parts small.mv-mass { display: none; }
+
+#vab.mobile-vab {
+  --left-pad: max(6px, env(safe-area-inset-left));
+  --right-pad: max(6px, env(safe-area-inset-right));
+  --top-pad: max(4px, env(safe-area-inset-top));
+  --bottom-pad: max(6px, env(safe-area-inset-bottom));
+  display: block; inset: 0; padding: 0; overflow: hidden;
+}
+.mobile-vab .vab-workspace { display: contents; }
+.mobile-vab .vab-hangar {
+  position: absolute; inset: calc(var(--top-pad) + 49px) 0 0; min-height: 0;
+  border: 0; border-radius: 0;
+}
+.mobile-vab :is(.vab-brand, .vab-stats, .vab-options, #vab-destination, .mount-pill, .vab-view-footer,
+  .vab-view-label, .vab-com, .vab-tooltip, .staging-stack, .vab-launch-actions, #vab-check) { display: none; }
+.mobile-vab .vab-launch .warp-vote { position: absolute; bottom: var(--bottom-pad); left: var(--left-pad); z-index: 6; }
+.mobile-vab .mv-strip {
+  position: absolute; inset: var(--top-pad) var(--right-pad) auto var(--left-pad);
+  display: flex; align-items: center; gap: clamp(2px, .7vw, 10px);
+  height: 46px; border-bottom: 1px solid var(--frame);
+}
+.mobile-vab .mv-readout { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.mv-readout small, .mv-readout output { display: block; white-space: nowrap; }
+.mv-readout small { font-size: 10px; color: var(--soft); }
+.mv-readout output { font-size: clamp(10px, 2vw, 15px); }
+.mobile-vab button, .mobile-vab select { min-height: 44px; }
+.mobile-vab .mv button { min-width: 44px; padding: 4px 8px; font-size: 12px; }
+.mobile-vab button[data-mobile="fit"] { font-size: 21px; }
+.mobile-vab button[data-mobile="launch"] { background: #ffca7f; color: #231c16; font-weight: 700; }
+.mobile-vab .mv-tools {
+  position: absolute; top: calc(var(--top-pad) + 54px); left: var(--left-pad); right: var(--right-pad);
+  display: flex; justify-content: space-between; pointer-events: none;
+}
+.mobile-vab .mv-tools button { pointer-events: auto; border-radius: 22px; padding-inline: 16px; }
+.mobile-vab :is(.vab-library, .vab-presets) {
+  display: none; position: absolute; z-index: 2; top: calc(var(--top-pad) + 102px);
+  width: min(310px, calc(100% - var(--left-pad) - var(--right-pad)));
+  max-height: calc(100% - var(--top-pad) - 102px - var(--bottom-pad));
+  overflow-y: auto; overscroll-behavior: contain; background: #141f29; border: 1px solid var(--frame);
+  border-radius: 12px; padding: 8px; box-sizing: border-box;
+}
+.mobile-vab[data-drawer="parts"] .vab-library { display: block; left: var(--left-pad); }
+#vab.mobile-vab[data-drawer="stages"] > .staging-stack {
+  display: flex; position: absolute; z-index: 2; top: calc(var(--top-pad) + 102px);
+  right: var(--right-pad); bottom: var(--bottom-pad); width: min(300px, 92%); max-height: none;
+}
+.mobile-vab .mv-stage-label { display: inline; }
+.mobile-vab .stage-arrows { position: static; margin-left: auto; opacity: 1; }
+.mobile-vab .staging-stack button { min-width: 44px; }
+.mobile-vab[data-drawer="presets"] .vab-presets { display: grid; grid-template-columns: 1fr 1fr; right: var(--right-pad); }
+.mobile-vab .vab-presets > .mobile-settings { display: grid; grid-column: 1 / -1; color: var(--soft); font-size: 12px; }
+#vab.mobile-vab .mobile-settings :is(.vab-com, #vab-check) { display: block; position: static; }
+.mobile-vab .vab-presets select { grid-column: 1 / -1; width: 100%; }
+.mobile-vab .vab-presets .vab-kicker, .mobile-vab .vab-library header { display: none; }
+.mobile-vab .vab-tabs { grid-template-columns: repeat(3, 1fr); padding: 0 0 8px; }
+.mobile-vab .vab-parts { padding: 0; }
+.mobile-vab .vab-parts button { min-height: 44px; }
+#vab.mobile-vab .vab-library :is(.mount-pill, .vab-options):has(.vab-feed) { display: flex; padding: 4px 0; }
+.mobile-vab .vab-library :is(.mount-pill, .vab-options) > :not(.vab-feed) { display: none; }
+.mobile-vab .vab-parts .mv-mass { display: block; }
+.mobile-vab .vab-parts .desktop-detail { display: none; }
+.mobile-vab[data-drawer=""] .mv-actions:not(:empty) {
+  position: absolute; left: var(--left-pad); right: var(--right-pad); bottom: var(--bottom-pad);
+  width: fit-content; margin: auto; max-width: calc(100% - var(--left-pad) - var(--right-pad));
+  display: flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid #527267;
+  border-radius: 12px; background: #12231ff5; font-size: 12px;
+}
+.mv-actions button { flex-shrink: 0; }
+@media (max-width: 400px) {
+  .mobile-vab .mv-strip { gap: 2px; }
+  .mobile-vab .mv-strip button { min-width: 34px; padding-inline: 4px; font-size: 11px; }
+}

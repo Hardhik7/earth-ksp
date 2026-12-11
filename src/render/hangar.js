@@ -5,6 +5,7 @@ import {
   SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
 import { outsidePreview } from '../vab/dragPreview.js';
+import { bindVabTouch } from './vabTouch.js';
 import { bindGestures } from '../vab/gestures.js';
 import { craftModel } from '../vab/model.js';
 import { createViewport } from '../vab/viewport.js';
@@ -67,6 +68,7 @@ export function createHangar(container, actions) {
       ? Math.max(0, fitTop(desiredY, previewHeight) - manualDistance) : 0, now);
   }
 
+  let mobile = false, pan = 0, unbind;
   const renderDue = createFrameGate();
   const vab = container.closest('#vab');
   function draw() {
@@ -85,7 +87,7 @@ export function createHangar(container, actions) {
     aimFrame(previewHeight, manualDistance, now);
     targetY.advance(now);
     clearance.advance(now);
-    target.y = targetY.value;
+    target.y = mobile ? Math.max(bottom, Math.min(top, targetY.value + pan)) : targetY.value;
     const distance = manualDistance + clearance.value;
     const horizontal = Math.cos(elevation) * distance;
     camera.position.set(Math.sin(azimuth) * horizontal, target.y + distance * Math.sin(elevation), Math.cos(azimuth) * horizontal);
@@ -106,7 +108,7 @@ export function createHangar(container, actions) {
 
   graphics.subscribe(draw);
   new ResizeObserver(draw).observe(container);
-  bindGestures(canvas, {
+  const desktop = () => bindGestures(canvas, {
     outside(event) {
       if (event && placement?.moving) outside.show(placement, settings, event, camera);
       else outside.hide();
@@ -117,7 +119,7 @@ export function createHangar(container, actions) {
       elevation = Math.max(0.02, Math.min(1.35, elevation + dy * 0.008));
     },
   });
-  canvas.addEventListener('wheel', event => {
+  function wheel(event) {
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
     const base = framingDistance(camera.aspect);
@@ -127,7 +129,7 @@ export function createHangar(container, actions) {
     fitCommitted = false;
     clearance.reset(0);
     draw();
-  }, { passive: false });
+  }
 
   function update(vehicle, comY, keepFrame = false, fromDrop = false) {
     const animateDrop = fromDrop && viewport.previewHeight > 0;
@@ -170,7 +172,39 @@ export function createHangar(container, actions) {
     viewport.setModel(model, vehicle);
     draw();
   }
-  return { update, highlight(keys) { viewport.highlight(keys); draw(); }, configure(held, options, selected) {
+  function setInput(mode) {
+    unbind?.();
+    canvas.removeEventListener('wheel', wheel);
+    if (mode) canvas.addEventListener('wheel', wheel, { passive: false });
+    outside.clear();
+    mobile = mode === 'mobile';
+    pan = 0;
+    viewport.touchNodes(mobile);
+    viewport.point(null);
+    const read = () => {
+      const base = framingDistance(camera.aspect);
+      const distance = zoom * base + clearance.value;
+      return { azimuth, elevation, distance, y: target.y, bottom, top, minDistance: 2,
+        maxDistance: maxDistance(base), unitsPerPixel: distance * 0.65 / Math.max(1, container.clientHeight) };
+    };
+    unbind = mobile ? bindVabTouch(canvas, read, c => {
+      azimuth = c.azimuth;
+      elevation = c.elevation;
+      pan = c.y - targetY.value;
+      zoom = c.distance / framingDistance(camera.aspect);
+      fitCommitted = false;
+      clearance.reset(0);
+      draw();
+    }, point => {
+      viewport.point(point); draw(); viewport.click(); viewport.point(null); draw();
+    }) : mode === 'desktop' ? desktop() : null;
+    draw();
+  }
+  function fit() {
+    pan = 0; zoom = 1; elevation = 0.19; azimuth = 0.62;
+    targetY.reset(baseY); clearance.reset(0); fitCommitted = false; draw();
+  }
+  return { setInput, fit, update, highlight(keys) { viewport.highlight(keys); draw(); }, configure(held, options, selected) {
     if (placement !== held) outside.clear();
     placement = held;
     settings = options;

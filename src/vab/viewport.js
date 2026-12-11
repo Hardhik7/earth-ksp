@@ -10,6 +10,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
   tip.hidden = true;
   canvas.parentElement.append(tip);
   let model, nodes = [], markers, ghost, pointer, held, options, selected;
+  let touch = false, radialMarkers, hosts;
   let stageKeys = new Set();
   let hover, target, snapPoint, upperFace = false, pointerChanged = true;
   function resetSlot() {
@@ -20,6 +21,9 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
   }
   function setModel(next, vehicle) {
     model = next;
+    hosts = vehicle.flatMap(s => s.nodes.filter(p => !p.branch && ['pod', 'tank'].includes(p.type)));
+    radialMarkers?.dispose();
+    radialMarkers = nodeMarkers(scene, hosts.map((p, index) => ({ index, y: p.y })));
     nodes = stackNodes(vehicle);
     markers?.dispose();
     markers = nodeMarkers(scene, nodes);
@@ -39,6 +43,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
     camera.updateMatrixWorld();
     model.advance(now ?? 0);
     markers.group.visible = Boolean(held && !held.radial);
+    radialMarkers.group.visible = Boolean(touch && held?.radial);
     hover = null;
     tip.hidden = true;
     if (pointer) {
@@ -59,6 +64,11 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
         model.openSlot(target?.index, held.height, now);
         project();
       }
+    } else if (radialMarkers.group.visible) {
+      const projected = radialMarkers.project(camera, width, height, null, () => 0);
+      const near = pointer && nearestNode(pointer, projected);
+      const host = near && hosts[near.index];
+      target = host ? { parent: host.key, angle: Math.atan2(camera.position.z, camera.position.x) } : null;
     } else if (pointer) {
       const hit = model.intersect(ray);
       if (held) target = hit && radialSurface(hit.part, hit.point, hit.normal);
@@ -91,7 +101,7 @@ export function createViewport({ canvas, scene, camera, center, actions }) {
       tip.style.top = Math.max(0, Math.min(height - tip.offsetHeight, pointer.y + 14)) + 'px';
     }
   }
-  return { setModel, configure, refresh,
+  return { touchNodes(enabled) { touch = enabled; }, setModel, configure, refresh,
     hit: () => !held && hover,
     highlight(keys) { stageKeys = keys; },
     release() { if (held && target) actions.drop(target); else actions.discard(); },

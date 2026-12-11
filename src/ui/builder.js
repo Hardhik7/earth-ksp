@@ -1,3 +1,5 @@
+import { createMobileVab } from './mobileVab.js';
+import { autoStack } from '../vab/mobileActions.js';
 import { startPlacement, mountIndex } from '../vab/placement.js';
 import { symmetryShortcut } from '../vab/snap.js';
 import { compileCraft } from '../rocket/assembly.js';
@@ -6,7 +8,7 @@ import { createVabEditor } from '../rocket/vabEditor.js';
 import { engineering, stackHeight } from '../rocket/vehicle.js';
 import { button, number, palette, mountControls } from './vabPanels.js';
 
-export function createBuilder(root, preview, launch, updateStages) {
+export function createBuilder(root, preview, launch, updateStages, exit) {
   root.innerHTML = `
     <header class="vab-header">
       <div class="vab-brand"><span class="mission-mark" aria-hidden="true"></span><div>
@@ -52,6 +54,30 @@ export function createBuilder(root, preview, launch, updateStages) {
   let currentPreset = 1, showCom = false;
   let vehicle, problem, pickedKey, held = null, selectedMount = null;
 
+  const mobile = createMobileVab(root, { input: hangar.setInput, command(action) {
+    if (action === 'fit') return hangar.fit();
+    if (action === 'exit') { cancel(); exit(); return; }
+    if (action === 'launch') { find('.vab-go').click(); return; }
+    if (action === 'cancel') return cancel();
+    if (action === 'autoStack' && held) {
+      const target = autoStack(held, editor.selected?.key);
+      if (target) drop(target);
+      return;
+    }
+    if (action === 'move' || action === 'delete') {
+      const top = !editor.craft.radial[selectedMount] && editor.selected === editor.craft.core.at(-1);
+      if (top && editor.craft.core.length === 1) return;
+      begin(null, true, !top);
+    }
+    if (action === 'delete') return discard();
+    if (action === 'symmetry' && selectedMount !== null) {
+      const count = editor.craft.radial[selectedMount].symmetry;
+      editor.setSymmetry(selectedMount, count === 4 ? 1 : count * 2);
+      currentPreset = null;
+      rebuild();
+    }
+    drawEditor();
+  } });
   let estimates;
   function refreshStages() {
     updateStages({ vehicle, activeStage: 0, actionIndex: -1, emptyStages: editor.craft.emptyStages }, false, estimates);
@@ -62,6 +88,7 @@ export function createBuilder(root, preview, launch, updateStages) {
     estimates = stats.actionDeltaV;
     refreshStages();
     problem = stackProblem(vehicle);
+    mobile.statsStrip(stats, problem);
     find('#vab-check').textContent = problem || (stats.twr > 1 ? 'Ready for the launchpad' : 'Low thrust · liftoff TWR ≤ 1');
     find('.vab-go').disabled = Boolean(problem);
     find('#vab-mass').textContent = number(stats.mass) + ' kg';
@@ -79,6 +106,8 @@ export function createBuilder(root, preview, launch, updateStages) {
   }
 
   function drawEditor() {
+    mobile.actions({ held, pickedKey, mount: editor.craft.radial[selectedMount], key: editor.selected?.key,
+      protectedRoot: selectedMount === null && editor.craft.core.length === 1 });
     const panel = palette(editor, options, held);
     find('.vab-tabs').innerHTML = panel.tabs;
     find('.vab-options').innerHTML = panel.options;
@@ -120,14 +149,14 @@ export function createBuilder(root, preview, launch, updateStages) {
     clearHeld();
     drawEditor();
   }
-  function begin(id, moving) {
+  function begin(id, moving, assembly = moving) {
     clearHeld();
     const index = moving ? selectedMount : null;
     if (index !== null) {
       options.symmetry = editor.craft.radial[index].symmetry;
       options.crossfeed = Boolean(editor.craft.radial[index].crossfeed);
     }
-    held = startPlacement(editor, vehicle, id, { moving, assembly: moving, key: pickedKey, index });
+    held = startPlacement(editor, vehicle, id, { moving, assembly, key: pickedKey, index });
     if (moving && held) hangar.update(held.base, engineering(held.base).comY, true);
   }
   function drop(target) {
@@ -216,9 +245,11 @@ export function createBuilder(root, preview, launch, updateStages) {
   });
   rebuild();
   drawEditor();
-  return { highlight: hangar.highlight, refreshStages, editStages(edit) {
+  function editStages(edit) {
     if (!editor.editStages(edit)) return;
     currentPreset = null;
     rebuild(false, true);
-  } };
+  }
+  return { active(value) { cancel(); pickedKey = null; mobile.active(value); drawEditor(); },
+    highlight: hangar.highlight, refreshStages, editStages };
 }

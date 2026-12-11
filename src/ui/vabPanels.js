@@ -1,5 +1,6 @@
 import { catalog, partGroups } from '../rocket/catalog.js';
-import { isRadialHost, mountKind, radialNames } from '../rocket/vabEditor.js';
+import { radialNodes } from '../rocket/assembly.js';
+import { isRadialHost, makeMount, mountKind, radialNames } from '../rocket/vabEditor.js';
 
 const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const number = n => formatter.format(n);
@@ -22,6 +23,24 @@ function description(part) {
   return number(part.dryMass) + ' kg dry';
 }
 
+function mobileDetail(id, selected, symmetry) {
+  let parts = [catalog[id]];
+  if (radialNames[id]) {
+    const host = { ...(isRadialHost(selected) ? catalog[selected.id] : catalog['kerolox-small']), key: 'host', y: 0 };
+    const mount = makeMount(host, id, symmetry, false);
+    mount.stageIndex = 0;
+    mount.parts.forEach(p => { p.stageIndex = 0; });
+    parts = radialNodes(host, mount, 0);
+  }
+  const sum = field => parts.reduce((n, p) => n + (p[field] ?? 0), 0);
+  const details = [number(sum('dryMass')) + ' kg dry'];
+  const fuel = sum('capacity') + sum('monoCapacity');
+  if (fuel) details.push(number(fuel) + ' kg fuel');
+  const thrust = sum('thrust') + sum('rcsThrust');
+  if (thrust) details.push(number(thrust / 1000) + ' kN');
+  return details.join(' · ');
+}
+
 export function palette(editor, { category, side, symmetry, crossfeed }, held) {
   const [label, ids] = partGroups[category];
   const hasMount = ids.includes('radial_decoupler');
@@ -42,7 +61,7 @@ export function palette(editor, { category, side, symmetry, crossfeed }, held) {
       : id === 'srb' ? 'Radial decoupler · solid motor'
       : radial ? 'Standalone radial set' : description(part);
     return button('hold', 'Pick up ' + name,
-      icon(part?.type ?? 'booster') + `<span><strong>${name}</strong><small>${detail}</small></span><b aria-hidden="true">+</b>`,
+      icon(part?.type ?? 'booster') + `<span><strong>${name}</strong><small class="desktop-detail">${detail}</small><small class="mv-mass">${mobileDetail(id, editor.selected, symmetry)}</small></span><b aria-hidden="true">+</b>`,
       `data-id="${id}" ${pressed(held?.id === id)}`);
   }).join('');
   return {

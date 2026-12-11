@@ -66,5 +66,6 @@ export function startPlacement(editor, vehicle, id, { moving = false, assembly =
     discard() {
       if (sourceMount) editor.removeMount(index);
       else if (assembly) editor.relocateLowerStack(sourceCore.key);
+      else if (sourceCore) editor.remove();
     } };
 }

@@ -36,7 +36,6 @@ import { createMobileLauncher } from './ui/mobileLauncher.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { createRightDrawers } from './ui/rightDrawers.js';
 import './ui/flight.css';
-
 function start() {
   const viewport = document.getElementById('viewport');
   const flight = document.getElementById('flight-interface');
@@ -54,7 +53,6 @@ function start() {
   const drawers = createRightDrawers(media, open => flight.classList.toggle('drawer-open', open));
   createMobileLauncher(media, drawers);
   const multiplayerUi = createMultiplayerUi(multiplayer, () => simulation, drawers);
-
   let mapView = false, hudHidden = false, previous = null, backlog = 0, warp = 1, achieved = 1;
   const cheats = { ...DEFAULT_CHEATS };
   const audio = createEngineAudio();
@@ -77,13 +75,11 @@ function start() {
     staging.setLocked(stageLocked);
     if (vab.hidden) command({ stageLocked });
   }
-
   function setHudHidden(next) {
     hudHidden = Boolean(next);
     if (hudHidden) staging.clearHover();
     setFlightHudHidden(flight, hudHidden);
   }
-
   function onPad(callback) {
     const pad = launchSites.value;
     if (multiplayer.room) multiplayer.room.spawn(pad, () => { launchSites.selectPad(pad); callback(); });
@@ -203,6 +199,7 @@ function start() {
   });
   function openFlight(nextOrbit) {
     staging.clearHover();
+    builder.active(false);
     vab.hidden = true;
     rail.append(stageRoot);
     viewport.hidden = flight.hidden = false;
@@ -210,12 +207,13 @@ function start() {
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
     }, actions.inBuilder, flagStore);
-    startVehicle(nextOrbit);
+    if (nextOrbit !== undefined) startVehicle(nextOrbit);
+    previous = null;
     flight.focus({ preventScroll: true });
   }
   builder = createBuilder(vab, createHangar, built => {
     onPad(() => { vehicle = built; openFlight(false); });
-  }, staging.update);
+  }, staging.update, () => simulation ? openFlight() : onPad(() => openFlight(false)));
   const launchSites = bindLaunchSiteSelectors(document.getElementById('flight-launch-site'), vab.querySelector('.launch-site-select'));
   vab.append(stageRoot);
   staging.revealNext();
@@ -226,12 +224,13 @@ function start() {
     setHudHidden(false);
     viewport.hidden = flight.hidden = true;
     vab.hidden = false;
+    builder.active(true);
     vab.append(stageRoot);
     builder.refreshStages();
     staging.revealNext();
     controls.reset();
     audio.silence();
-    document.querySelector('.vab-go:not(:disabled)')?.focus({ preventScroll: true });
+    vab.querySelector(vab.classList.contains('mobile-vab') ? '[data-mobile="parts"]' : '.vab-go:not(:disabled)')?.focus({ preventScroll: true });
   }
   document.getElementById('open-vab').addEventListener('click', openVab);
   const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
@@ -287,7 +286,6 @@ function start() {
     if (document.hidden) audio.silence();
   }, multiplayer);
 }
-
 try {
   start();
 } catch (error) {

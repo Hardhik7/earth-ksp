@@ -1,3 +1,4 @@
+import { touchStageEdit } from '../vab/mobileActions.js';
 import { setProperty } from './dom.js';
 import { burnBudget } from '../rocket/budget.js';
 import { feedGauge } from '../rocket/feeds.js';
@@ -21,7 +22,7 @@ export function chipPartKeys(group = []) {
 }
 
 export function createStagingStack(root, edit, toggleLock, highlight = () => {}) {
-  root.innerHTML = `<header><h2>Staging</h2><button data-op="add" title="Add empty stage" aria-label="Add empty stage">+</button></header>
+  root.innerHTML = `<header><h2>Staging</h2><button data-op="add" title="Add empty stage" aria-label="Add empty stage">+<span class="mv-stage-label"> Stage</span></button></header>
     <div class="stage-scroll"></div>
     <button class="stage-lock" data-op="lock" title="Toggle stage lock (Alt+L)" aria-pressed="false">
       <i></i><span>Stage lock</span><kbd>Alt L</kbd></button>`;
@@ -51,11 +52,13 @@ export function createStagingStack(root, edit, toggleLock, highlight = () => {})
     const row = rows?.find(r => r.index === Number(btn.closest('[data-stage]')?.dataset.stage));
     switch (btn.dataset.op) {
       case 'lock': toggleLock(); break;
-      case 'add': edit({ type: 'add' }); scroll.scrollTop = 0; break;
-      case 'delete': edit({ type: 'delete', from: row.index }); break;
+      case 'add': edit(touchStageEdit('addStage', rows)); scroll.scrollTop = 0; break;
+      case 'delete': edit(touchStageEdit('cleanup', rows, rows.indexOf(row))); break;
       case 'move': {
         const chip = btn.closest('[data-chip]');
-        move(row.groups[Number(chip.dataset.chip)], row.index, Number(btn.dataset.to));
+        const action = Number(btn.dataset.to) > row.index ? 'moveStageUp' : 'moveStageDown';
+        const change = touchStageEdit(action, rows, rows.indexOf(row), Number(chip.dataset.chip));
+        if (change) edit(change);
         break;
       }
     }

@@ -111,7 +111,7 @@ export function compileCraft({ core, radial = [], display, legacyThrottleStaging
   }
   for (const [group, mount] of radial.entries()) {
     const host = byKey.get(mount.parent);
-    if (!host || host.branch || ![2, 4].includes(mount.symmetry)) throw new Error('Invalid radial mount ' + group);
+    if (!host || host.branch || ![1, 2, 4].includes(mount.symmetry)) throw new Error('Invalid radial mount ' + group);
     if (!mount.parts?.length) throw new Error('Empty radial assembly ' + group);
     for (const node of radialNodes(host, mount, group)) insert(node, host.section);
   }

@@ -172,7 +172,7 @@ export function createVabEditor(preset = presets[1]) {
     },
     attach(kind, symmetry = 2, crossfeed = false) {
       const host = craft.core[selection()];
-      if (!isRadialHost(host) || !Object.hasOwn(radialNames, kind) || ![2, 4].includes(symmetry)) return;
+      if (!isRadialHost(host) || !Object.hasOwn(radialNames, kind) || ![1, 2, 4].includes(symmetry)) return;
       const mount = makeMount(host, kind, symmetry, crossfeed, catalog[craft.core[selection() - 1]?.id]);
       positionMount(mount, craft.radial);
       craft.radial.push(mount);
@@ -180,14 +180,14 @@ export function createVabEditor(preset = presets[1]) {
     },
     placeMount(mount, index = craft.radial.length) {
       const host = craft.core.find(p => p.key === mount.parent);
-      if (!isRadialHost(host) || ![2, 4].includes(mount.symmetry)) return;
+      if (!isRadialHost(host) || ![1, 2, 4].includes(mount.symmetry)) return;
       craft.radial[index] = mount;
       selectedKey = host.key;
       restage();
     },
     setSymmetry(index, count) {
       const mount = craft.radial[index];
-      if (!mount || ![2, 4].includes(count) || count === mount.symmetry) return;
+      if (!mount || ![1, 2, 4].includes(count) || count === mount.symmetry) return;
       mount.symmetry = count;
       if (mount.surfaceRadius === undefined) positionMount(mount, craft.radial);
     },
