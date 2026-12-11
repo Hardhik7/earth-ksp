@@ -8,7 +8,7 @@ export const presets = Object.freeze({
     atmosphereRim: false, simplePlanetMaterial: true, anisotropy: 1,
   },
   low: {
-    label: 'Low', pixelRatio: 1, shadows: false, clouds: false, scatter: 0,
+    label: 'Low', pixelRatio: 0.85, shadows: false, clouds: false, scatter: 0,
     vapour: 0.2, ice: 0, plumeLayers: 2, atmosphereSteps: 6,
     antialias: false, planetSegments: [36, 24], earthTextureWidth: 1024, planetTextureWidth: 256,
     atmosphereRim: true, simplePlanetMaterial: false, anisotropy: 2,
@@ -55,8 +55,21 @@ export function createGraphicsSettings(env = globalThis.window) {
     if (Object.hasOwn(presets, saved)) id = saved;
     else env?.localStorage?.setItem(GRAPHICS_KEY, id);
   } catch { /* Private browsing can deny access to storage itself. */ }
+  const capKey = GRAPHICS_KEY + '.fpsCap';
+  const caps = ['Auto', '60', '30'];
+  let fpsCap = 'Auto';
+  try {
+    const saved = env?.localStorage?.getItem(capKey);
+    if (caps.includes(saved)) fpsCap = saved;
+  } catch { /* Use the session default. */ }
   const listeners = new Set();
   return {
+    get fpsCap() { return fpsCap; },
+    setFpsCap(value) {
+      if (!caps.includes(value)) return;
+      fpsCap = value;
+      try { env?.localStorage?.setItem(capKey, value); } catch { /* Keep the session choice. */ }
+    },
     get id() { return id; },
     get quality() { return presets[id]; },
     get pixelRatio() { return Math.min(env?.devicePixelRatio || 1, presets[id].pixelRatio); },

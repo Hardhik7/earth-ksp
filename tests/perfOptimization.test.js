@@ -1,7 +1,14 @@
+import { createShadowUpdates } from '../src/render/shadowUpdates.js';
+import { createFrameGate } from '../src/render/frameGate.js';
+import { createEarthSystem } from '../src/render/scene.js';
+import { createEarth } from '../src/render/earth.js';
+import { createMoon } from '../src/render/moon.js';
+import { moonAt } from '../src/physics/bodies.js';
+import { flyFrame } from '../src/flightStep.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, Mesh, Scene, SphereGeometry,
+  BoxGeometry, Color, CylinderGeometry, Float32BufferAttribute, DirectionalLight, PerspectiveCamera, Vector3, Mesh, Scene, SphereGeometry,
 } from 'three';
 import { computeVeryLowSkyColor } from '../src/render/renderer.js';
 import { mergeNormalized } from '../src/render/mergeBatch.js';
@@ -95,7 +102,7 @@ test('graphics tier helpers scale DPR, antialias, segments, and textures while p
   settings.select('very-low');
   assert.ok(settings.pixelRatio <= 0.75);
   settings.select('low');
-  assert.ok(settings.pixelRatio <= 1.0);
+  assert.ok(settings.pixelRatio <= 0.85);
   settings.select('medium');
   assert.ok(settings.pixelRatio <= 1.25);
 });
@@ -104,10 +111,11 @@ test('planets tier sphere segments, rim visibility, and Lambert material on very
   const scene = new Scene();
   const updatePlanets = createPlanets(scene);
   const snap = createSimulation(true).snapshot();
+  snap.dominantBody = 'mars';
   const cam = snap.position;
 
   updatePlanets(snap, cam, cam, true, presets.default);
-  const marsGroup = scene.children[0];
+  const marsGroup = scene.children.find(item => item.isGroup);
   const [globe, halo] = marsGroup.children;
   assert.equal(halo.visible, true);
   assert.equal(globe.geometry.parameters.widthSegments, 48);
@@ -209,4 +217,70 @@ test('computeVeryLowSkyColor returns sky tint in sunlit atmospheres and black in
   assert.ok(c.r > c.b && c.r > 0.3, `expected dusty orange-tan on Mars, got (${c.r}, ${c.g}, ${c.b})`);
   computeVeryLowSkyColor('venus', 0, 1.0, false, c);
   assert.ok(c.r > c.b && c.g > 0.3, `expected golden-amber on Venus, got (${c.r}, ${c.g}, ${c.b})`);
+});
+
+test('SOI changes release mounted geometries, materials and texture uniforms', () => {
+  const scene = new Scene(), sun = new Vector3(1, 0, 0);
+  const system = createEarthSystem(scene, () => createEarth(scene, sun), () => createMoon(scene, sun));
+  const planets = createPlanets(scene), moon = moonAt(0);
+  const eye = new Vector3(1e9, 0, 0);
+  const live = new Set(), counts = new Map();
+  function track(resource) {
+    if (!resource || live.has(resource)) return;
+    live.add(resource);
+    resource.addEventListener('dispose', () => live.delete(resource));
+  }
+  for (let round = 0; round < 4; round++) {
+    for (const soi of ['earth', 'moon', 'mars', 'venus']) {
+      system.update(soi, eye, moon.position);
+      system.earth?.(eye, eye, 0, sun);
+      system.moon?.(eye, eye, moon);
+      planets({ dominantBody: soi, time: 0 }, eye, eye, true);
+      scene.traverse(({ geometry, material }) => {
+        track(geometry);
+        track(material);
+        track(material?.map);
+        for (const { value } of Object.values(material?.uniforms ?? {})) if (value?.isTexture) track(value);
+      });
+      const textures = [...live].filter(item => item.isTexture).length;
+      assert.equal(textures, ['earth', 'moon'].includes(soi) ? 6 : 1);
+      if (!counts.has(soi)) counts.set(soi, live.size);
+      assert.equal(live.size, counts.get(soi));
+    }
+  }
+});
+
+test('shadow maps follow preset and update once while parked', () => {
+  const renderer = { shadowMap: {} }, sun = new DirectionalLight(), camera = new PerspectiveCamera();
+  const shadows = createShadowUpdates(renderer, sun), state = createSimulation(false).snapshot();
+  for (const tier of ['very-low', 'low', 'medium', 'default']) {
+    shadows.update(presets[tier], state, camera, false);
+    assert.equal(renderer.shadowMap.enabled, presets[tier].shadows);
+    assert.equal(sun.castShadow, presets[tier].shadows);
+  }
+  renderer.shadowMap.needsUpdate = false;
+  shadows.update(presets.default, state, camera, false);
+  assert.equal(renderer.shadowMap.needsUpdate, false);
+  camera.position.x++;
+  shadows.update(presets.default, state, camera, false);
+  assert.equal(renderer.shadowMap.needsUpdate, true);
+});
+
+test('144 Hz ticks retain fixed physics steps for all persisted FPS caps', () => {
+  const saved = new Map();
+  const env = { localStorage: { getItem: key => saved.get(key), setItem: (k,v) => saved.set(k,v) } };
+  const settings = createGraphicsSettings(env);
+  assert.equal(settings.fpsCap, 'Auto');
+  for (const [cap, expected] of [['30', 30], ['60', 60], ['Auto', 144]]) {
+    settings.setFpsCap(cap);
+    assert.equal(createGraphicsSettings(env).fpsCap, cap);
+    const due = createFrameGate(), sim = createSimulation(true);
+    let frames = 0, backlog = 1e-12;
+    for (let i = 0; i < 144; i++) {
+      ({ backlog } = flyFrame(sim, {}, 1, backlog + 1 / 144, null, 1 / 144));
+      if (due(i * 1000 / 144, cap)) frames++;
+    }
+    assert.equal(frames, expected);
+    assert.ok(Math.abs(sim.time - 1) < 1e-9);
+  }
 });

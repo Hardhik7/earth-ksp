@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector3 } from 'three';
+import { ShaderMaterial, Vector2, Vector3 } from 'three';
 import { EARTH_RADIUS } from '../physics/constants.js';
 import { earthAngle } from '../physics/earthFrame.js';
 import { createAtmosphere } from './atmosphere.js';
@@ -13,7 +13,6 @@ import { terrainTexture } from './terrainTexture.js';
 import { getPlanetTier, presets } from './graphicsSettings.js';
 
 export function createEarth(scene, sunDirection, quality = presets.default) {
-  scene.background = new Color(0x000000);
   const tier = getPlanetTier(quality);
   const sun = new Vector3(
     sunDirection?.x ?? DEFAULT_SUN_DIRECTION.x,

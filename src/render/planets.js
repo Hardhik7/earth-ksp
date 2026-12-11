@@ -1,3 +1,4 @@
+import { distantBody, ownsSurface } from './scene.js';
 import { AdditiveBlending, BackSide, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
 import { getPlanetTier, presets } from './graphicsSettings.js';
@@ -69,71 +70,91 @@ function rim(id, geometry) {
 
 export function createPlanets(scene) {
   const items = ['mars', 'venus', 'sun'].map(id => {
-    const { radius, rotationPeriod } = bodies[id];
-    const makeMaterial = simple => (id === 'sun' ? new MeshBasicMaterial()
-      : simple ? new MeshLambertMaterial() : planetDiffuse());
-    let simple = false;
-    let material = makeMaterial(simple);
-    let segW = 48, segH = 32;
-    let geometry = new SphereGeometry(radius, segW, segH);
-    const globe = new Mesh(geometry, material);
-    const halo = rim(id, geometry);
-    const group = new Group();
-    group.add(globe, halo);
-    scene.add(group);
-    let patches, resolution, albedo;
+    let mounted;
+    const proxy = distantBody(scene, id);
     return (snapshot, camera, origin, map, quality = presets.default) => {
-      const tier = getPlanetTier(quality);
-      halo.visible = tier.atmosphereRim;
-      const [nextW, nextH] = tier.segments;
-      if (nextW !== segW || nextH !== segH) {
-        const nextGeo = new SphereGeometry(radius, nextW, nextH);
-        globe.geometry = nextGeo;
-        halo.geometry = nextGeo;
-        geometry.dispose();
-        geometry = nextGeo;
-        segW = nextW;
-        segH = nextH;
-      }
-      if (id !== 'sun' && tier.simplePlanetMaterial !== simple) {
-        const nextMat = makeMaterial(tier.simplePlanetMaterial);
-        if (albedo) {
-          if (tier.simplePlanetMaterial) nextMat.map = albedo;
-          else nextMat.uniforms.albedo.value = albedo;
-        }
-        globe.material = nextMat;
-        material.dispose();
-        material = nextMat;
-        simple = tier.simplePlanetMaterial;
-        if (patches) { patches.dispose(); patches = null; }
-      }
+      const active = ownsSurface(id, snapshot.dominantBody);
       const center = earthCenteredBody(id, snapshot.time).position;
-      const relativeCamera = sub(camera, center);
-      const nearby = length(relativeCamera) < radius * 6;
-      group.visible = id === 'sun' ? map || snapshot.dominantBody === 'sun' :
-        map || nearby || snapshot.dominantBody === id || snapshot.dominantBody === 'sun';
-      if (group.visible) {
-        const width = tier.planetTextureWidth;
-        if (resolution !== width) {
-          albedo?.dispose();
-          albedo = texture(id, width);
-          if (id === 'sun' || simple) material.map = albedo;
-          else material.uniforms.albedo.value = albedo;
-          material.needsUpdate = true;
-          resolution = width;
-        }
-        if (id !== 'sun' && !simple) {
-          material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
-        }
-        group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
-        globe.rotation.y = (snapshot.time % rotationPeriod) * 2 * Math.PI / rotationPeriod;
-        globe.visible = !nearby;
+      proxy(!active && (map || snapshot.dominantBody === 'sun'), center, origin);
+      if (!active) {
+        mounted?.dispose();
+        mounted = null;
+        return;
       }
-      if (nearby) {
-        patches ??= createSurfacePatches(scene, material, radius);
-        patches(relativeCamera, sub(origin, center), globe.rotation.y);
-      } else if (patches) { patches.dispose(); patches = null; }
+      mounted ??= mountPlanet(scene, id);
+      mounted.update(snapshot, camera, origin, center, quality);
     };
   });
   return (...args) => items.forEach(update => update(...args));
+}
+
+function mountPlanet(scene, id) {
+  const { radius, rotationPeriod } = bodies[id];
+  const makeMaterial = simple => (id === 'sun' ? new MeshBasicMaterial()
+    : simple ? new MeshLambertMaterial() : planetDiffuse());
+  let simple = false;
+  let material = makeMaterial(simple);
+  let segW = 48, segH = 32;
+  let geometry = new SphereGeometry(radius, segW, segH);
+  const globe = new Mesh(geometry, material);
+  const halo = rim(id, geometry);
+  const group = new Group();
+  group.add(globe, halo);
+  scene.add(group);
+  let patches, resolution, albedo;
+  const update = (snapshot, camera, origin, center, quality) => {
+    const tier = getPlanetTier(quality);
+    halo.visible = tier.atmosphereRim;
+    const [nextW, nextH] = tier.segments;
+    if (nextW !== segW || nextH !== segH) {
+      const nextGeo = new SphereGeometry(radius, nextW, nextH);
+      globe.geometry = nextGeo;
+      halo.geometry = nextGeo;
+      geometry.dispose();
+      geometry = nextGeo;
+      segW = nextW;
+      segH = nextH;
+    }
+    if (id !== 'sun' && tier.simplePlanetMaterial !== simple) {
+      const nextMat = makeMaterial(tier.simplePlanetMaterial);
+      if (albedo) {
+        if (tier.simplePlanetMaterial) nextMat.map = albedo;
+        else nextMat.uniforms.albedo.value = albedo;
+      }
+      globe.material = nextMat;
+      material.dispose();
+      material = nextMat;
+      simple = tier.simplePlanetMaterial;
+      if (patches) { patches.dispose(); patches = null; }
+    }
+    const relativeCamera = sub(camera, center);
+    const nearby = length(relativeCamera) < radius * 6;
+    const width = tier.planetTextureWidth;
+    if (resolution !== width) {
+      albedo?.dispose();
+      albedo = texture(id, width);
+      if (id === 'sun' || simple) material.map = albedo;
+      else material.uniforms.albedo.value = albedo;
+      material.needsUpdate = true;
+      resolution = width;
+    }
+    if (id !== 'sun' && !simple) {
+      material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
+    }
+    group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
+    globe.rotation.y = (snapshot.time % rotationPeriod) * 2 * Math.PI / rotationPeriod;
+    globe.visible = !nearby;
+    if (nearby) {
+      patches ??= createSurfacePatches(scene, material, radius);
+      patches(relativeCamera, sub(origin, center), globe.rotation.y);
+    } else if (patches) { patches.dispose(); patches = null; }
+  };
+  return { update, dispose() {
+    patches?.dispose();
+    group.removeFromParent();
+    halo.material.dispose();
+    material.dispose();
+    geometry.dispose();
+    albedo?.dispose();
+  } };
 }

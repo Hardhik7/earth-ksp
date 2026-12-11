@@ -270,8 +270,8 @@ function start() {
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
-    renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused, peers, hudHidden });
-    perfHud.frame(now);
+    const rendered = renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused, peers, hudHidden, now });
+    if (rendered) perfHud.frame(now);
     mapHud(map, snapshot);
     maneuverHud(snapshot, map, simulation.warpLimit() === Infinity, simulation.burnWarpArmed);
     recoveryHud(snapshot);

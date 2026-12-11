@@ -53,6 +53,7 @@ export function createLaunchpad(quality) {
   const { group, mats, arms } = buildLaunchpadModel();
   const complex = createLaunchComplex(quality);
   group.add(complex.group);
+  group.traverse(item => { if (item.isMesh) item.receiveShadow = true; });
 
   const makeSpot = (x, y, z, tx, ty, tz, color, angle) => {
     const spot = new SpotLight(color, 0, 150, angle, 0.85, 1.0);

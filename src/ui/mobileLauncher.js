@@ -1,4 +1,4 @@
-import { graphics, presets } from '../render/graphicsSettings.js';
+import { bindGraphicsUi } from './graphicsUi.js';
 
 export async function launchFullscreen(doc = globalThis.document, screenInfo = globalThis.screen) {
   try {
@@ -35,13 +35,7 @@ export function createMobileLauncher(media, register) {
   const gear = get('display-toggle');
   const fullscreen = get('display-fullscreen');
   bindInstallPrompt(window, media, [get('launcher-install'), get('display-install')]);
-  const pickers = [get('display-quality'), get('launcher-quality')];
-  for (const picker of pickers) {
-    for (const [id, preset] of Object.entries(presets)) picker.add(new Option(preset.label, id));
-    picker.value = graphics.id;
-    picker.onchange = () => graphics.select(picker.value);
-  }
-  graphics.subscribe(() => { for (const picker of pickers) picker.value = graphics.id; });
+  bindGraphicsUi(get);
   const setOpen = register('settings', open => {
     display.hidden = !open;
     gear.setAttribute('aria-expanded', String(open));

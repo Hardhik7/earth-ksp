@@ -29,6 +29,7 @@ export function createStackView(vehicle) {
   const group = new Group();
   const views = vehicle.map(stage => partMeshes(stage.nodes, { x: 0, y: stage.base, z: 0 }));
   group.add(...views);
+  group.traverse(item => { if (item.isMesh) item.castShadow = true; });
   function stack(activeStage = 0, deployed = false, comY = 0) {
     for (let i = 0; i < views.length; i++) {
       const view = views[i];

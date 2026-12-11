@@ -1,3 +1,4 @@
+import { createFrameGate } from './frameGate.js';
 import {
   AmbientLight, Box3, BoxGeometry, CylinderGeometry, DirectionalLight, GridHelper, Group,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, RingGeometry, Scene,
@@ -66,6 +67,7 @@ export function createHangar(container, actions) {
       ? Math.max(0, fitTop(desiredY, previewHeight) - manualDistance) : 0, now);
   }
 
+  const renderDue = createFrameGate();
   const vab = container.closest('#vab');
   function draw() {
     if (vab?.hidden) return;
@@ -95,8 +97,9 @@ export function createHangar(container, actions) {
     marker.scale.setScalar(camera.position.distanceTo(marker.position) * 4.5 / height);
     viewport.refresh(width, height, now);
     if (previewHeight !== viewport.previewHeight) aimFrame(viewport.previewHeight, manualDistance, now);
-    renderer.render(scene, camera);
-    if (frame === null && (model.moving || targetY.moving || clearance.moving)) {
+    const due = renderDue(now, graphics.fpsCap);
+    if (due) renderer.render(scene, camera);
+    if (frame === null && (!due || model.moving || targetY.moving || clearance.moving)) {
       frame = requestAnimationFrame(() => { frame = null; draw(); });
     }
   }

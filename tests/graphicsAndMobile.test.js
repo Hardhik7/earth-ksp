@@ -33,7 +33,7 @@ test('device defaults, live preset caps and feature budgets', () => {
   const remove = settings.subscribe(q => updates.push(q));
   for (const [id, ...expected] of [
     ['very-low', 0.75, false, false, 0, 0, 0, 1, 4],
-    ['low', 1, false, false, 0, 0.2, 0, 2, 6],
+    ['low', 0.85, false, false, 0, 0.2, 0, 2, 6],
     ['medium', 1.25, true, true, 0.5, 0.5, 0.5, 3, 8],
     ['default', 2, true, true, 1, 1, 1, 3, 12],
   ]) {

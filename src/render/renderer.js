@@ -1,3 +1,6 @@
+import { createFrameGate } from './frameGate.js';
+import { createEarthSystem } from './scene.js';
+import { createShadowUpdates } from './shadowUpdates.js';
 import { createPlanets } from './planets.js';
 import { createSolarRings } from './solarMap.js';
 import { bodies, earthCenteredBody } from '../physics/solarSystem.js';
@@ -85,10 +88,14 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const freeCam = createFreeCamera(canvas, isBlocked);
   const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive());
   let quality = graphics.quality;
-  const earth = createEarth(scene, sun.position, quality);
+  scene.background = new Color();
+  const system = createEarthSystem(scene, () => createEarth(scene, sun.position, quality),
+    () => createMoon(scene, sun.position, quality));
+  const renderDue = createFrameGate();
+  const shadows = createShadowUpdates(renderer, sun);
   const planets = createPlanets(scene);
   const rings = createSolarRings(scene);
-  const moon = createMoon(scene, sun.position, quality);
+
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
   rocket.setQuality(quality);
@@ -136,7 +143,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   function draw(snapshot, map, delta, options = {}) {
     if (quality !== graphics.quality) {
       quality = graphics.quality;
-      earth.setQuality(quality);
+      system.earth?.setQuality(quality);
       rocket.setQuality(quality);
       resize();
     }
@@ -175,7 +182,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     sun.intensity = light.sunIntensity;
     sun.color.setRGB(1.0, 0.953 - 0.28 * light.sunWarmth, 0.871 - 0.52 * light.sunWarmth);
     ambient.intensity = light.ambientIntensity;
-    earth(cameraPosition, origin, snapshot.time, sun.position, {
+    system.update(snapshot.dominantBody, origin, map.moon.position);
+    system.earth?.(cameraPosition, origin, snapshot.time, sun.position, {
       attitude: snapshot.attitude,
       comY: snapshot.comY, rocketPosition: snapshot.position,
       dominantBody: snapshot.dominantBody,
@@ -189,7 +197,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       cameraPosition,
       mapActive,
     });
-    moon(cameraPosition, origin, map.moon, {
+    system.moon?.(cameraPosition, origin, map.moon, {
       shadows: quality.shadows,
       vehicleHeight: height,
       mapActive,
@@ -215,7 +223,10 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     } else {
       scene.background.setRGB(0, 0, 0);
     }
+    if (!renderDue(options.now ?? performance.now(), graphics.fpsCap)) return false;
+    shadows.update(quality, snapshot, camera, mapActive);
     renderer.render(scene, camera);
+    return true;
   }
 
   function toggleFreeCam() {
@@ -250,7 +261,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     resetCamera: (orbit, height, aim = null) => {
       freeCam.exit();
       reset(orbit, height, aim);
-      if (!orbit) earth.pad?.reset();
+      shadows.invalidate();
+      if (!orbit) system.earth?.pad.reset();
     },
     cycleCameraMode: cycleMode,
     toggleFreeCam,
