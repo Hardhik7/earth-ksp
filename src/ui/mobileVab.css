@@ -71,3 +71,27 @@
   .mobile-vab .mv-strip { gap: 2px; }
   .mobile-vab .mv-strip button { min-width: 34px; padding-inline: 4px; font-size: 11px; }
 }
+
+.mv-edge,.mv-sheet { display:none }
+.phone-vab { --glass:#10232dec; --panel-edge:calc(var(--left-pad) + 48px) }
+.phone-vab .vab-hangar { inset:0 }
+.phone-vab :is(.mv-tools,.mv-strip) { display:none }
+.phone-vab .mv-edge { position:absolute; top:var(--top-pad); display:grid; gap:3px; z-index:4 }
+.phone-vab .mv-left { left:var(--left-pad) }
+.phone-vab .mv-right { right:var(--right-pad) }
+.phone-vab .mv-edge button,.phone-vab .mv-actions button { width:42px; min-width:0; min-height:38px; padding:0; font-size:19px }
+.phone-vab .mv-edge button[aria-expanded=true] { border-color:#65d9dd; color:#a1ffff }
+.phone-vab button[data-mobile=launch] { background:#68e5e9; color:#06242d }
+.phone-vab:not([data-drawer=""]) .mv-sheet { display:block; position:absolute; z-index:3; left:var(--panel-edge);
+  top:var(--top-pad); width:min(220px,36vw); padding:7px; border:1px solid #48616b; border-radius:8px;
+  max-height:calc(100% - var(--top-pad) - var(--bottom-pad)); overflow:auto; background:var(--glass); font-size:12px }
+.phone-vab:is([data-drawer=design],[data-drawer=presets]) .mv-sheet { left:auto; right:calc(var(--right-pad) + 48px) }
+.phone-vab .mv-sheet header,.phone-vab [data-sheet=design] nav { display:flex; align-items:center; justify-content:space-between; text-transform:uppercase }
+.phone-vab .mv-sheet button { min-height:30px }
+.phone-vab [data-sheet=design] > div { display:flex; justify-content:space-between; padding:4px 2px; border-bottom:1px solid #334953 }
+.phone-vab [data-sheet=design] small { color:#9cc4c8 }
+#vab.phone-vab[data-drawer=parts] .vab-library,#vab.phone-vab[data-drawer=stages] > .staging-stack,
+#vab.phone-vab[data-drawer=presets] .vab-presets { left:var(--panel-edge); right:auto; top:calc(var(--top-pad) + 47px);
+  width:min(220px,36vw); max-height:calc(100% - var(--top-pad) - var(--bottom-pad) - 47px); background:var(--glass) }
+#vab.phone-vab[data-drawer=presets] .vab-presets { left:auto; right:calc(var(--right-pad) + 48px); grid-template-columns:1fr }
+.phone-vab[data-drawer=""] .mv-actions:not(:empty) { left:auto; right:var(--right-pad); margin:0; padding:0; background:none; border:0 }

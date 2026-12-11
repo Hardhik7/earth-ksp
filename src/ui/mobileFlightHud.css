@@ -1,0 +1,50 @@
+.mf,.rotate-hint { display:none }
+@media (orientation:portrait) and (pointer:coarse) and (max-width:600px) {
+  .rotate-hint:not([hidden]) { display:block; position:fixed; top:max(5px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); z-index:30; white-space:nowrap; padding:5px 12px; border-radius:2em; background:#10212ded; color:#d5eeed }
+}
+.phone-flight { --glass:#0d202bec; --slot:calc(var(--right) + 49px) }
+.phone-flight :is(.top-bar,#mobile-telemetry,.flight-sidebar,.mission-strip,.mission-log output,.telemetry) { display:none!important }
+.phone-flight .mf { position:absolute; pointer-events:auto; z-index:7; color:#def3f2; font:600 11px system-ui }
+.phone-flight .mf button,.phone-flight .mf-tab { border:1px solid #45606a; background:var(--glass); color:#def3f2; border-radius:6px; min-height:30px }
+.phone-flight .mf button:is([aria-expanded=true],[aria-pressed=true]) { color:#82f0ee; border-color:#74d5d6 }
+.phone-flight .mf-rail { display:grid; gap:3px; top:var(--top); right:var(--right) }
+.phone-flight .mf-rail button { width:42px; height:39px; font-size:19px }
+.phone-flight .mf-panel,.phone-flight .flight-rail,.phone-flight .mission-log:has(.mission-drawer:not([hidden])) {
+  top:var(--top); right:var(--slot); left:auto; width:min(210px,34vw); bottom:auto; transform:none;
+  max-height:calc(100dvh - var(--top) - var(--bottom) - 52px); overflow:auto }
+.phone-flight .mf-panel { display:block; padding:8px; border:1px solid #415662; border-radius:8px; background:var(--glass) }
+.phone-flight[data-fly=""] .mf-panel,.phone-flight[data-fly=missions] .mf-panel { display:none }
+.phone-flight .mf-panel header { display:flex; align-items:center; justify-content:space-between; letter-spacing:.1em }
+.phone-flight .mf-panel summary { cursor:pointer; color:#9ac3c8; padding:8px 0 }
+.phone-flight .mf-panel output { white-space:pre-line; font-variant-numeric:tabular-nums }
+.phone-flight .mf-panel [data-page] > button { width:100%; margin-top:3px; text-align:left }
+.phone-flight .flight-rail { z-index:6; pointer-events:none }
+.phone-flight .flight-rail > * { pointer-events:auto }
+.phone-flight .flight-rail .staging-stack { display:none }
+.phone-flight[data-fly=staging] .flight-rail { top:calc(var(--top) + 47px) }
+.phone-flight[data-fly=staging] .flight-rail .staging-stack { display:flex; max-height:calc(100dvh - 112px) }
+.phone-flight .mission-drawer { max-height:calc(100dvh - 64px); width:100%; background:var(--glass) }
+.phone-flight .mf-status,.phone-flight .mf-warp { display:flex; align-items:center; gap:4px; background:#102530dc; border-radius:6px; top:var(--top); padding:3px 6px }
+.phone-flight .mf-warp { left:var(--left) }
+.phone-flight .mf-status { left:50%; transform:translateX(-50%); max-width:36vw; overflow:hidden; white-space:nowrap; display:block; text-overflow:ellipsis; pointer-events:none }
+.phone-flight .mf-tab { display:block; left:50%; bottom:var(--bottom); transform:translateX(-50%); padding:3px 14px; letter-spacing:.1em }
+.phone-flight .flight-instruments { left:50%; transform:translate(-50%,110%); bottom:0; transition:transform .18s, visibility 0s .18s; visibility:hidden }
+.phone-flight.mf-expanded .flight-instruments { visibility:visible; transition-delay:0s; transform:translate(-50%,0); bottom:calc(var(--bottom) + 32px) }
+.phone-flight .flight-instruments .sas-controls { display:none }
+.phone-flight .touch-steering { display:flex }
+.phone-flight #touch-stick { position:fixed; bottom:calc(var(--bottom) + 32px); left:calc(var(--left) + 47px) }
+.phone-flight .mf-roll { display:flex; gap:4px; left:calc(var(--left) + 48px); bottom:var(--bottom); touch-action:none }
+.phone-flight .mf-roll button { width:32px }
+.phone-flight .dock-pad { top:auto; bottom:var(--bottom); left:calc(var(--left) + 45px) }
+.phone-flight:not(.mf-docking) .dock-pad,.phone-flight.mf-docking :is(#touch-stick,.mf-roll),
+.phone-flight.on-eva :is(.mf-roll,.mf-tab,.mf-locks,.dock-pad),.phone-flight:has(#freecam-pill:not([hidden])) .mf-roll { display:none }
+
+.phone-flight.mf-expanded:not(.on-eva) .mf-locks {
+  left:50%; transform:translateX(-50%);
+  width:calc(clamp(115px,33dvh,130px) + 79px); height:96px; bottom:calc(var(--bottom) + 40px);
+  display:grid; grid-template-columns:36px 36px; justify-content:space-between; align-content:center; gap:2px; pointer-events:none }
+.phone-flight .mf-locks button { pointer-events:auto; min-height:29px; font:600 10px system-ui; padding:1px }
+.phone-flight .mf-locks button:is(:first-child,:nth-child(5)) { transform:translateX(6px) }
+.phone-flight .mf-locks button:is(:nth-child(2),:last-child) { transform:translateX(-6px) }
+.phone-flight .flight-rail .staging-stack { width:100% }
+.phone-flight .mf-panel header button { width:32px; font-size:16px }

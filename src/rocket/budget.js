@@ -23,6 +23,7 @@ export function burnBudget(source, requested = Infinity) {
   importTotals(state);
   const deltaV = source.vehicle.map(() => 0);
   const actionDeltaV = {};
+  const actionStats = {};
   const stageTwr = source.vehicle.map(() => undefined);
   let time = 0, available = 0;
   if (state.actionIndex < 0) {
@@ -35,6 +36,8 @@ export function burnBudget(source, requested = Infinity) {
     const mass = burn.flow ? massProperties(state).wetMass : 0;
     // Record ignition TWR with the propellant and payload still attached at entry.
     stageTwr[stage] ??= mass ? burn.thrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0;
+    const entry = actionStats[state.actionIndex] ??= { stage: state.actionIndex, deltaV: 0, time: 0,
+      twr: mass ? burn.thrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0, engines: burn.engines.length };
     const parts = attachedParts(state);
     const [next] = pendingStages(state, parts);
     const releasing = parts.filter(p => p.type === 'radial_decoupler' && actionOf(state, p) === next);
@@ -50,9 +53,11 @@ export function burnBudget(source, requested = Infinity) {
     if (available + dv >= requested) return { time: time - mass * Math.expm1(-(requested - available) / exhaust) / burn.flow };
     deltaV[stage] += dv;
     actionDeltaV[state.actionIndex] = (actionDeltaV[state.actionIndex] ?? 0) + dv;
+    entry.time += burn.duration;
+    entry.deltaV += dv;
     time += burn.duration;
     available += dv;
     burn.consume(burn.duration);
   }
-  return { time: Infinity, deltaV, actionDeltaV, totalDeltaV: available, stageTwr: stageTwr.map(value => value ?? 0) };
+  return { time: Infinity, deltaV, actionStats, actionDeltaV, totalDeltaV: available, stageTwr: stageTwr.map(value => value ?? 0) };
 }

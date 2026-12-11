@@ -152,3 +152,58 @@ test('disposing the canvas binding releases capture and prevents subsequent call
   canvas.dispatchEvent(down);
   assert.equal(calls, 1);
 });
+
+test('both VAB rails share a drawer and the design stepper clamps to valid stage budgets', async () => {
+  const { mobilePanels } = await import('../src/ui/mobileLayout.js');
+  const { designStage } = await import('../src/ui/mobileDesign.js');
+  const panels = mobilePanels(), editor = createVabEditor(presets[2]);
+  const before = structuredClone(editor.craft), stats = engineering(vehicle(editor));
+  for (const name of ['parts','design','stages','presets','properties','menu','edit']) {
+    assert.equal(panels.toggle(name),name);
+    assert.equal(panels.panel,name);
+  }
+  assert.equal(panels.toggle('edit'),'');
+  for (let i = -1; i <= stats.designStages.length; i++) {
+    const s = designStage(stats,i);
+    assert.equal(s.index,Math.max(0,Math.min(stats.designStages.length-1,i)));
+    assert.ok(Object.values(s).every(n=>Number.isFinite(n) && n>=0));
+    if (s.deltaV > 0) assert.ok(s.time > 0);
+  }
+  assert.deepEqual(editor.craft,before);
+});
+
+test('mounted VAB routes selection through the catalog and restores desktop controls', async t => {
+  const { parseHTML } = await import('linkedom');
+  const { createMobileVab } = await import('../src/ui/mobileVab.js');
+  const { document } = parseHTML('<main><header><p id="vab-check"></p><div><select class="launch-site-select"></select></div></header><section class="vab-presets"></section><aside><button class="vab-com"></button></aside><button data-action="hold"></button></main>');
+  const listeners = [], inputs = [];
+  const media = { matches:true, addEventListener(_, fn) { listeners.push(fn); } };
+  globalThis.document = document;
+  globalThis.matchMedia = ()=>media;
+  t.after(()=>{ delete globalThis.document; delete globalThis.matchMedia; });
+  const root = document.querySelector('main'), find = s => root.querySelector(s);
+  const select = find('select'), original = select.parentNode;
+  const vab = createMobileVab(root,{ input:mode=>inputs.push(mode), command:()=>assert.fail() });
+  vab.statsStrip(engineering(vehicle(createVabEditor(presets[2]))),null);
+  for (const name of ['parts','design','stages','presets','parts']) {
+    find('.mv-edge [data-mobile="'+name+'"]').click();
+    assert.equal(root.dataset.drawer,name);
+    assert.equal(root.querySelectorAll('.mv-edge [aria-expanded=true]').length,1);
+  }
+  find('[data-mobile=design]').click();
+  const stepper = () => find('[data-sheet=design] nav').textContent;
+  const initial = stepper();
+  find('[data-mobile=next]').click();
+  assert.notEqual(stepper(),initial);
+  find('[data-mobile=prev]').click();
+  assert.equal(stepper(),initial);
+  find('.mv-left [data-mobile=parts]').click();
+  find('[data-action=hold]').click();
+  assert.equal(root.dataset.drawer,'');
+  media.matches = false;
+  listeners.forEach(fn=>fn());
+  assert.equal(inputs.at(-1),'desktop');
+  assert.equal(select.parentNode,original);
+  find('.mv-right [data-mobile=design]').click();
+  assert.equal(root.dataset.drawer,'');
+});

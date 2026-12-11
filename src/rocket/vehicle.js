@@ -1,5 +1,5 @@
 import { normalizeVehicle } from './legacyVehicle.js';
-import { EARTH_GM, EARTH_RADIUS } from '../physics/constants.js';
+import { EARTH_GM, EARTH_RADIUS, SURFACE_GRAVITY } from '../physics/constants.js';
 import { stages } from './parts.js';
 import { burnBudget, budgetState } from './budget.js';
 import { poweredSegment } from './feeds.js';
@@ -23,9 +23,12 @@ export function attachedDryMass(activeStage, fuel, vehicle = stages, solids = []
 export function engineering(vehicle = stages) {
   const state = budgetState(normalizeVehicle(vehicle));
   const mass = state.wetMass;
-  const liftoffThrust = poweredSegment(state, 1, Infinity, true).thrust;
-  const { deltaV, totalDeltaV, stageTwr, actionDeltaV } = burnBudget(state);
+  const ignition = poweredSegment(state, 1, Infinity, true);
+  const liftoffThrust = ignition.thrust;
+  const { deltaV, totalDeltaV, stageTwr, actionDeltaV, actionStats } = burnBudget(state);
   return { mass, comY: state.comY, twr: mass ? liftoffThrust / (mass * EARTH_GM / EARTH_RADIUS ** 2) : 0,
+    thrust: liftoffThrust, isp: ignition.flow ? liftoffThrust / ignition.flow / SURFACE_GRAVITY : 0,
+    designStages: Object.values(actionStats).filter(row => row.stage >= 0),
     deltaV, totalDeltaV, stageTwr, actionDeltaV };
 }
 

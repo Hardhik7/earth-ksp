@@ -62,8 +62,10 @@ export function createMobileLauncher(media, register) {
     dismissed = true;
     if (launcher.open) launcher.close();
   }
+  const portrait = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
+  portrait.addEventListener('change', showLauncher);
   function showLauncher() {
-    if (!media.matches) {
+    if (!media.matches || portrait.matches) {
       if (launcher.open) launcher.close();
     } else if (!launcher.open && !dismissed &&
       !window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) launcher.showModal();

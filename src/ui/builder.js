@@ -1,3 +1,4 @@
+import './mobileVab.css';
 import { createMobileVab } from './mobileVab.js';
 import { autoStack } from '../vab/mobileActions.js';
 import { startPlacement, mountIndex } from '../vab/placement.js';
@@ -70,7 +71,9 @@ export function createBuilder(root, preview, launch, updateStages, exit) {
       begin(null, true, !top);
     }
     if (action === 'delete') return discard();
-    if (action === 'symmetry' && selectedMount !== null) {
+    if (action === 'symmetry' && held?.radial) {
+      options.symmetry = options.symmetry === 4 ? 1 : options.symmetry * 2;
+    } else if (action === 'symmetry' && selectedMount !== null) {
       const count = editor.craft.radial[selectedMount].symmetry;
       editor.setSymmetry(selectedMount, count === 4 ? 1 : count * 2);
       currentPreset = null;
@@ -106,7 +109,8 @@ export function createBuilder(root, preview, launch, updateStages, exit) {
   }
 
   function drawEditor() {
-    mobile.actions({ held, pickedKey, mount: editor.craft.radial[selectedMount], key: editor.selected?.key,
+    mobile.actions({ held, pickedKey, symmetry: options.symmetry,
+      part: vehicle.flatMap(s => s.nodes).find(p => p.key === (pickedKey ?? editor.selected?.key)), mount: editor.craft.radial[selectedMount], key: editor.selected?.key,
       protectedRoot: selectedMount === null && editor.craft.core.length === 1 });
     const panel = palette(editor, options, held);
     find('.vab-tabs').innerHTML = panel.tabs;

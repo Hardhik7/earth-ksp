@@ -35,19 +35,20 @@ import { MOBILE_LAYOUT } from './render/graphicsSettings.js';
 import { createMobileLauncher } from './ui/mobileLauncher.js';
 import { createMobileControls } from './ui/mobileControls.js';
 import { createRightDrawers } from './ui/rightDrawers.js';
+import { createMobileFlightHud } from './ui/mobileFlightHud.js';
 import './ui/flight.css';
+import './ui/mobileFlightHud.css';
 function start() {
   const viewport = document.getElementById('viewport');
   const flight = document.getElementById('flight-interface');
   const vab = document.getElementById('vab');
   const missions = createMissionsHud(flight);
-  let renderer;
+  let renderer, builder, simulation;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
   let orbitStart = isOrbitPreset(view) ? (view === 'orbit' ? true : view) : false;
   const focuses = ['Rocket', 'Earth', 'Moon', 'Sun', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
   let focusIndex = 0;
-  let simulation;
   const multiplayer = createMultiplayer();
   const media = window.matchMedia(MOBILE_LAYOUT);
   const drawers = createRightDrawers(media, open => flight.classList.toggle('drawer-open', open));
@@ -58,7 +59,6 @@ function start() {
   const audio = createEngineAudio();
   let stageLocked = false;
   const stageRoot = document.getElementById('staging-stack');
-  let builder;
   const staging = createStagingStack(stageRoot, edit => {
     if (!vab.hidden) builder.editStages(edit);
     else {
@@ -160,6 +160,7 @@ function start() {
   const perfHud = createPerfHud(() => renderer?.getPerfInfo?.());
   const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
+  const phoneHud = createMobileFlightHud(flight, controls, drawers);
   const hud = createHud({ setStart, ...actions, toggleSas: controls.toggleSas, setSas: controls.setSas, setVelocityMode: controls.setVelocityMode });
   const stationHud = bindStation(multiplayer, () => simulation);
   const navball = createNavball(document.getElementById('attitude-ball'));
@@ -230,7 +231,7 @@ function start() {
     staging.revealNext();
     controls.reset();
     audio.silence();
-    vab.querySelector(vab.classList.contains('mobile-vab') ? '[data-mobile="parts"]' : '.vab-go:not(:disabled)')?.focus({ preventScroll: true });
+    vab.querySelector('.phone-vab .mv-edge [data-mobile="parts"], .mobile-vab:not(.phone-vab) .mv-tools button, .vab:not(.mobile-vab) .vab-go:not(:disabled)')?.focus({ preventScroll: true });
   }
   document.getElementById('open-vab').addEventListener('click', openVab);
   const recoveryHud = createRecoveryHud(() => command({ armChutes: true }), actions.reset, openVab);
@@ -279,6 +280,7 @@ function start() {
     navball(snapshot);
     if (!hudHidden) staging.update(snapshot, true);
     hud(snapshot, { orbitStart, mapView, warp, achieved: backlog > 0.12 ? achieved : null, muted: audio.isMuted() });
+    phoneHud(snapshot, now);
     godUi.sync(snapshot.cheats ?? cheats, snapshot.time, Boolean(renderer?.isFreeCamActive?.()), renderer?.getFreeCamSpeedLabel?.() ?? '50 m/s');
   }
   startFlightLoop(tick, () => {

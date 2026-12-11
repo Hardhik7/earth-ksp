@@ -18,7 +18,8 @@ export function createMobileControls(media, controls, actions) {
   const sidebar = flight.querySelector('.flight-sidebar');
   const available = () => media.matches && !actions.inBuilder() && !actions.isHudHidden()
     && !actions.isFreeCam() && !actions.isVehicleLost();
-  const canSteer = () => available() && !flight.classList.contains('drawer-open');
+  const canSteer = () => available() && !flight.classList.contains('on-eva') && !flight.classList.contains('mf-docking')
+    && (!flight.classList.contains('drawer-open') || Boolean(flight.dataset?.fly));
   let pointer = null;
   function release() {
     pointer = null;
@@ -78,7 +79,7 @@ export function createMobileControls(media, controls, actions) {
     if (pointer !== null && !canSteer()) release();
     const locked = actions.isStageLocked();
     setProperty(stage, 'disabled', locked || !available());
-    setProperty(stage, 'textContent', locked ? 'Locked' : 'Stage');
+    if (!flight.classList.contains('phone-flight')) setProperty(stage, 'textContent', locked ? 'Locked' : 'Stage');
     setProperty(throttle, 'value', String(Math.round(snapshot.throttle * 100)));
     if (now - lastTelemetry < 100) return;
     lastTelemetry = now;
