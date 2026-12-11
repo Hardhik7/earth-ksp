@@ -22,6 +22,8 @@ export function createControls(actions) {
     const tag = event.target?.tagName;
     const flightSlider = event.target?.id === 'touch-throttle';
     const padPhotoMode = event.target?.id === 'flight-launch-site' && event.code === 'F2';
+    const dockingArrow = (event.code === 'ArrowUp' || event.code === 'ArrowDown') && actions.isDockingMode?.();
+    if (dockingArrow && !actions.inBuilder()) event.preventDefault();
     if (!flightSlider && !padPhotoMode && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
     if (event.altKey && event.code === 'KeyL') {
       event.preventDefault();
@@ -45,7 +47,7 @@ export function createControls(actions) {
       }
       return;
     }
-    if (!capturedKeys.has(event.code)) return;
+    if (!dockingArrow && !capturedKeys.has(event.code)) return;
     if (event.code === 'F8') {
       event.preventDefault();
       if (!event.repeat) actions.toggleFreeCam?.();
@@ -55,7 +57,7 @@ export function createControls(actions) {
     if (event.code === 'Tab' && (!actions.inMap() || event.shiftKey)) return;
     if (event.code === 'KeyV' && actions.inMap()) return;
     if (event.code === 'Space' && tag === 'BUTTON') return;
-    event.preventDefault();
+    if (!dockingArrow) event.preventDefault();
     if (actions.isVehicleLost?.() && vehicleKeys.has(event.code)) return;
     pressed.add(event.code);
     if (event.repeat) return;
@@ -91,14 +93,21 @@ export function createControls(actions) {
       touchPitch = touchYaw = 0;
       commands = {};
     }
+    const docking = Boolean(actions.isDockingMode?.());
     const axes = {
       throttleAxis: Number(pressed.has('ShiftLeft') || pressed.has('ShiftRight'))
         - Number(pressed.has('ControlLeft') || pressed.has('ControlRight')),
-      pitch: axis('KeyW', 'KeyS') || touchPitch,
-      yaw: axis('KeyA', 'KeyD') || touchYaw,
+      pitch: (docking ? 0 : axis('KeyW', 'KeyS')) || touchPitch,
+      yaw: (docking ? 0 : axis('KeyA', 'KeyD')) || touchYaw,
       roll: axis('KeyQ', 'KeyE'),
     };
-    const x = axis('KeyL', 'KeyJ'), y = axis('KeyH', 'KeyN'), z = axis('KeyK', 'KeyI');
+    const dockDown = key => docking && pressed.has(key);
+    const translationAxis = (positive, negative, dockPositive, dockNegative) =>
+      Number(down(positive) || dockDown(dockPositive)) - Number(down(negative) || dockDown(dockNegative));
+    // Local +X is right, +Y is nose, and +Z is top. Exhaust fires opposite translation.
+    const x = translationAxis('KeyL', 'KeyJ', 'KeyA', 'KeyD');
+    const y = translationAxis('KeyH', 'KeyN', 'ArrowUp', 'ArrowDown');
+    const z = translationAxis('KeyK', 'KeyI', 'KeyS', 'KeyW');
     if (x || y || z) axes.translation = { x, y, z };
     if (actions.isStageLocked?.()) delete commands.stage;
     const input = { axes, commands };

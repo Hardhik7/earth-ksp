@@ -1,10 +1,12 @@
-#rcs, .dock-panel button, .dock-pad button {
+#rcs, #dock-mode, .dock-panel button, .dock-pad button {
   border: 1px solid var(--line); border-radius: 4px; background: #132932; padding: 4px 6px;
 }
-#rcs[aria-pressed=true], .dock-panel button[aria-pressed=true], .dock-pad button:active {
+#rcs[aria-pressed=true], #dock-mode[aria-pressed=true], .dock-panel button[aria-pressed=true], .dock-pad button:active {
   background: #214739; color: #acf5cf; border-color: #70c5a5;
 }
+#dock-mode { border-radius: 999px; padding: 4px 6px; font-size: 10px; }
 .dock-panel { padding: 6px; pointer-events: auto; font-size: 10px; }
+.dock-hint { display: block; margin-top: 3px; color: var(--mint); font-size: 8px; white-space: nowrap; }
 .dock-panel header { display: flex; align-items: center; justify-content: space-between; font-weight: 650; }
 .dock-panel b { color: #a1f7bd; font-size: 8px; }
 .dock-data { display: flex; gap: 5px; align-items: center; margin: 5px 0; }
@@ -24,5 +26,5 @@
   pointer-events: auto; touch-action: none; user-select: none;
 }
 .dock-pad button { font-size: 10px; min-width: 36px; min-height: 28px; }
-.dock-pad[hidden], .dock-panel[hidden], .telemetry-open .dock-pad, .drawer-open .dock-pad { display: none; }
+.dock-pad[hidden], .dock-panel[hidden], .dock-panel [hidden], .telemetry-open .dock-pad, .drawer-open .dock-pad { display: none; }
 .flight-sidebar:has(.dock-panel:not([hidden])) { pointer-events: auto; }

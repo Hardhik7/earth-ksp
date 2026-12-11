@@ -1,7 +1,7 @@
 import { EARTH_GM, EARTH_RADIUS, MOON_MEAN_MOTION, MOON_ORBIT_RADIUS } from './constants.js';
 import { length, scale, sub, unit, vec } from './vectors.js';
 
-import { craftPort, STATION_FACE_Y } from './docking.js';
+import { canUseDockingMode, craftPort, STATION_FACE_Y } from './docking.js';
 
 const radius = EARTH_RADIUS + 500_000;
 const motion = Math.sqrt(EARTH_GM / radius ** 3);
@@ -53,6 +53,7 @@ export function createTargetTracker(state) {
     const target = samplePeer?.(state.time, estimate) ?? state.station;
     state.target = target;
     state.targetRelative = target ? relative : null;
+    if (!canUseDockingMode(state)) state.dockingMode = false;
     if (!target) {
       if (state.velocityMode === 'target') state.velocityMode = 'auto';
       return;

@@ -7,6 +7,41 @@ const inward = Object.freeze(vec(0, -1, 0));
 const radians = Math.PI / 180;
 const inverse = q => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 
+export function canUseDockingMode(state) {
+  return !!state.target && !state.crashed;
+}
+
+export function toggleDockingMode(state) {
+  state.dockingMode = canUseDockingMode(state) && !state.dockingMode;
+  if (state.dockingMode) state.rcs = true;
+}
+
+export function dockingScreenBasis(attitude, cameraBasis) {
+  if (!cameraBasis?.camUp || !cameraBasis?.camRight || !cameraBasis?.camForward) return null;
+  const nose = unit(rotate(normal, attitude));
+  const { camUp, camRight, camForward } = cameraBasis;
+  let u = sub(camUp, scale(nose, dot(camUp, nose)));
+  if (length(u) < 1e-3) {
+    const negFwd = scale(camForward, -1);
+    u = sub(negFwd, scale(nose, dot(negFwd, nose)));
+  }
+  const up = unit(u);
+  let right = unit(cross(nose, up));
+  if (dot(right, camRight) < -1e-3) right = scale(right, -1);
+  return { right, up, nose };
+}
+
+export function dockingTranslation(translation, attitude, cameraBasis) {
+  if (!translation) return null;
+  const basis = dockingScreenBasis(attitude, cameraBasis);
+  if (!basis) return translation;
+  const world = add(
+    add(scale(basis.right, translation.x), scale(basis.nose, translation.y)),
+    scale(basis.up, translation.z),
+  );
+  return rotate(world, inverse(attitude));
+}
+
 export function craftPort(state) {
   const part = attachedParts(state).findLast(p => !p.branch);
   if (part?.type !== 'port') return null;

@@ -83,6 +83,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const launchpads = createMapLaunchpads(document.getElementById('map-layer'), project);
   const projection = new Vector3();
   const lookDir = new Vector3(0, 0, -1);
+  const basisRight = new Vector3(), basisUp = new Vector3(), basisBack = new Vector3();
   let daylightStyle;
   let pixelRatio = 1;
   const noPeers = [];
@@ -190,9 +191,23 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
     return freeCam.isActive();
   }
 
+  function getCameraBasis() {
+    camera.updateMatrixWorld();
+    camera.matrixWorld.extractBasis(basisRight, basisUp, basisBack);
+    basisRight.normalize();
+    basisUp.normalize();
+    basisBack.normalize();
+    return {
+      camRight: { x: basisRight.x, y: basisRight.y, z: basisRight.z },
+      camUp: { x: basisUp.x, y: basisUp.y, z: basisUp.z },
+      camForward: { x: -basisBack.x, y: -basisBack.y, z: -basisBack.z },
+    };
+  }
+
   return {
     draw,
     project,
+    getCameraBasis,
     clearPeers: () => remotes(noPeers),
     highlight: rocket.highlight,
     resetCamera: (orbit, height, aim = null) => {

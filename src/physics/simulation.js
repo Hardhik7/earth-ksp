@@ -22,7 +22,7 @@ import { createState } from './state.js';
 import { getLaunchSite } from './launchSites.js';
 import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
-import { dockingGeometry, dockingStep, followDock, undock } from './docking.js';
+import { dockingGeometry, dockingStep, followDock, toggleDockingMode, undock } from './docking.js';
 import { flightSnapshot } from './flightSnapshot.js';
 const clamp01 = n => Math.max(0, Math.min(1, n));
 export function createSimulation(orbit = false, vehicle, launchSiteId) {
@@ -65,6 +65,7 @@ export function simulateFlight(initialState) {
   function applyCommands(commands) {
     if (state.crashed) return;
     if (commands.toggleRcs) { state.rcs = !state.rcs; state.rcsFiring = null; }
+    if (commands.toggleDockingMode) { targets.update(); toggleDockingMode(state); }
     if (commands.toggleFine) state.fine = !state.fine;
     if (commands.undock) undock(state);
     if (commands.stageLocked !== undefined) state.stageLocked = Boolean(commands.stageLocked);
@@ -250,6 +251,7 @@ export function simulateFlight(initialState) {
   return { targets, applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
     setupRendezvous: (peer = null) => mutateState(s => applyRendezvousScenario(s, targets, peer)),
     get time() { return state.time; }, get warpInterrupted() { return warpInterrupted; },
+    get dockingMode() { if (state.dockingMode) targets.update(); return state.dockingMode; },
     get burnWarpArmed() { return burnWarpStop !== null; }, cancelBurnWarp() { burnWarpStop = null; },
     get crashed() { return state.crashed; } };
 }

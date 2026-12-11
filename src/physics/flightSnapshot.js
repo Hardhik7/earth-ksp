@@ -1,4 +1,4 @@
-import { dockingGeometry } from './docking.js';
+import { canUseDockingMode, dockingGeometry } from './docking.js';
 import { monoSupply } from './rcs.js';
 import { inertialState } from './bodies.js';
 import { poweredSegment } from '../rocket/feeds.js';
@@ -41,7 +41,7 @@ export function flightSnapshot(state) {
     gForce = dot(add(drag, scale(axis, totalThrust / totalMass)), axis) / SURFACE_GRAVITY;
   }
   return {
-    ...state, docking: dockingGeometry(state), monopropellant: monoSupply(state),
+    ...state, dockingModeAvailable: canUseDockingMode(state), docking: dockingGeometry(state), monopropellant: monoSupply(state),
     engines: state.crashed || state.docked ? [] : engines,
     propellant: { ...state.propellant }, ignited: { ...state.ignited },
     mission: { ...state.mission },

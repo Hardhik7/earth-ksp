@@ -1,3 +1,4 @@
+import { dockingTranslation } from './docking.js';
 import { rcsSegment } from './rcs.js';
 import { poweredSegment } from '../rocket/feeds.js';
 import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
@@ -108,7 +109,10 @@ export function advanceFlight(state, dt, commands = {}) {
   let elapsed = 0;
   while (elapsed < dt && !state.crashed) {
     const segment = poweredSegment(state, state.throttle, dt - elapsed, false, infiniteFuel);
-    const jets = rcsSegment(state, commands.translation, infiniteFuel);
+    const translation = state.dockingMode
+      ? dockingTranslation(commands.translation, state.attitude, commands.cameraBasis)
+      : commands.translation;
+    const jets = rcsSegment(state, translation, infiniteFuel);
     const duration = Math.min(segment.duration, jets?.duration ?? Infinity);
     state.rcsFiring = jets?.input ?? null;
     const thrust = segment.thrust;

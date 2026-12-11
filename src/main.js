@@ -119,11 +119,11 @@ function start() {
       snap.targetRelative ? { radial: snap.relative.position, target: snap.targetRelative.position } : null);
     hud.hideCameraToast();
   }
-
   const actions = {
     toggleStageLock,
     isStageLocked: () => stageLocked,
     isVehicleLost: () => simulation?.crashed,
+    isDockingMode: () => simulation?.dockingMode,
     inMap: () => mapView,
     isHudHidden: () => hudHidden,
     toggleHud: () => setHudHidden(!hudHidden),
@@ -174,10 +174,7 @@ function start() {
     if (!simulation) return;
     if (multiplayer.room) multiplayer.room.stop();
     simulation.mutateState(state => applyTeleport(state, patch));
-    warp = achieved = 1;
-    backlog = 0;
-    previous = null;
-    mapView = false;
+    warp = achieved = 1; backlog = 0; previous = null; mapView = false;
     controls.reset();
     if (resetCam && renderer) {
       const height = stackHeight(simulation.snapshot().vehicle);
@@ -251,6 +248,8 @@ function start() {
     backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
+    const cameraBasis = mapView ? null : renderer?.getCameraBasis?.();
+    if (cameraBasis) axes.cameraBasis = cameraBasis;
     command(commands);
     const frame = flyFrame(simulation, axes, warp, backlog, room, elapsed, room && (previousRoom !== room || previousGeneration !== room.syncGeneration));
     if (room && warp > 1 && room.warpRate === 1) simulation.cancelBurnWarp();
@@ -269,7 +268,7 @@ function start() {
     const stationLabel = snapshot.station ? 'Clear Station' : 'Spawn Target Station';
     if (stationButton.textContent !== stationLabel) stationButton.textContent = stationLabel;
     mobileHud(snapshot, now);
-    dockingHud(snapshot);
+    dockingHud(snapshot, cameraBasis);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });
