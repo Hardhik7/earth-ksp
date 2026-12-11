@@ -11,6 +11,7 @@ import { length, sub } from '../physics/vectors.js';
 import { createSurfacePatches } from './surfacePatches.js';
 import { createMarsVisual } from './marsVisual.js';
 import { createSaturnVisual } from './saturnVisual.js';
+import { CLOUDY_PLANETS, createCloudyPlanetVisual } from './cloudyPlanetVisual.js';
 import { createSurfaceTerrain, TERRAIN_BIOMES } from './surfaceTerrain.js';
 
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -100,7 +101,8 @@ export function createPlanets(scene) {
 function mountPlanet(scene, id) {
   const { radius, rotationPeriod } = bodies[id];
   const visual = id === 'mars' ? createMarsVisual(radius)
-    : id === 'saturn' ? createSaturnVisual(radius) : null;
+    : id === 'saturn' ? createSaturnVisual(radius)
+    : CLOUDY_PLANETS[id] ? createCloudyPlanetVisual(id, radius) : null;
   const makeMaterial = simple => (id === 'sun' ? new MeshBasicMaterial()
     : simple ? new MeshLambertMaterial() : visual ? visual.material : planetDiffuse());
   let simple = false;
@@ -111,6 +113,7 @@ function mountPlanet(scene, id) {
   const halo = visual ? null : rim(id, geometry);
   const group = new Group();
   group.add(globe, visual ? visual.atmosphere : halo);
+  if (visual?.extraMesh) group.add(visual.extraMesh);
   const rings = id === 'saturn' && createSaturnRings(radius);
   if (rings) group.add(rings.mesh);
   scene.add(group);
