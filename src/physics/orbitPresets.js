@@ -1,6 +1,7 @@
 import { bodyGM, bodyRadius } from './bodies.js';
+import { groundVelocity } from './earthFrame.js';
 import { heliocentricState } from './solarSystem.js';
-import { scale, unit, vec } from './vectors.js';
+import { add, scale, unit, vec } from './vectors.js';
 
 export const ORBIT_PRESETS = Object.freeze([
   { id: 'venus-orbit', label: 'Venus orbit', body: 'venus', altitude: 400_000, inclination: 0, sunlit: true, location: 'Venus orbit / 400 km' },
@@ -11,6 +12,9 @@ export const ORBIT_PRESETS = Object.freeze([
   { id: 'saturn-orbit', label: 'Saturn orbit', body: 'saturn', altitude: 80_000_000, inclination: 12 * Math.PI / 180, sunlit: false, location: 'Saturn orbit / 80,000 km' },
   { id: 'uranus-orbit', label: 'Uranus orbit', body: 'uranus', altitude: 20_000_000, inclination: 0, sunlit: true, location: 'Uranus orbit / 20,000 km' },
   { id: 'neptune-orbit', label: 'Neptune orbit', body: 'neptune', altitude: 20_000_000, inclination: 0, sunlit: true, location: 'Neptune orbit / 20,000 km' },
+  { id: 'moon-landing', label: 'Moon landing (1 km)', body: 'moon', altitude: 1_000, inclination: 0, sunlit: true, landing: true, location: 'Moon approach · 1 km' },
+  { id: 'mars-landing', label: 'Mars landing (1 km)', body: 'mars', altitude: 1_000, inclination: 0, sunlit: true, landing: true, location: 'Mars approach · 1 km' },
+  { id: 'venus-landing', label: 'Venus landing (1 km)', body: 'venus', altitude: 1_000, inclination: 0, sunlit: true, landing: true, location: 'Venus approach · 1 km' },
 ]);
 
 const presetById = new Map(ORBIT_PRESETS.map(preset => [preset.id, preset]));
@@ -27,7 +31,7 @@ export function isOrbitPreset(value) {
 
 export function framesIlluminatedGlobe(orbit) {
   const preset = presetById.get(orbit);
-  return Boolean(preset && (preset.sunlit || preset.id === 'saturn-orbit'));
+  return Boolean(preset && !preset.landing && (preset.sunlit || preset.id === 'saturn-orbit'));
 }
 
 export function orbitPresetLocation(orbit) {
@@ -52,7 +56,9 @@ export function orbitPresetSpawn(orbit) {
   if (preset.sunlit) {
     const sunDir = scale(unit(heliocentricState(dominantBody, 0).position), -1);
     const position = scale(sunDir, radius);
-    const velocity = vec(sunDir.z * speed, 0, -sunDir.x * speed);
+    const velocity = preset.landing
+      ? add(groundVelocity(position, dominantBody), scale(sunDir, -2))
+      : vec(sunDir.z * speed, 0, -sunDir.x * speed);
     const attitude = radialAttitudeFor(Math.atan2(-sunDir.z, sunDir.x));
     return { dominantBody, altitude, position, velocity, attitude };
   }

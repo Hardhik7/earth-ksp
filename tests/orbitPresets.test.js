@@ -5,10 +5,10 @@ import { Scene, Vector3 } from 'three';
 import { bodies, heliocentricState } from '../src/physics/solarSystem.js';
 import { bodyGM, bodyRadius, moonAt } from '../src/physics/bodies.js';
 import { orbitalElements } from '../src/physics/orbit.js';
-import { ORBIT_PRESETS, orbitPresetLocation } from '../src/physics/orbitPresets.js';
+import { framesIlluminatedGlobe, ORBIT_PRESETS, orbitPresetLocation } from '../src/physics/orbitPresets.js';
 import { createSimulation } from '../src/physics/simulation.js';
-import { dot, length, unit } from '../src/physics/vectors.js';
-import { createCamera } from '../src/render/camera.js';
+import { dot, length, rotate, unit, vec } from '../src/physics/vectors.js';
+import { CAMERA_MAX_ELEVATION, createCamera } from '../src/render/camera.js';
 import { createEarth } from '../src/render/earth.js';
 import { presets } from '../src/render/graphicsSettings.js';
 import { createMoon } from '../src/render/moon.js';
@@ -129,3 +129,42 @@ test('cycling through all planet presets keeps Three.js texture and geometry mem
     }
   }
 });
+
+for (const [presetId, bodyId, expectedLabel] of [
+  ['moon-landing', 'moon', 'Moon approach · 1 km'],
+  ['mars-landing', 'mars', 'Mars approach · 1 km'],
+  ['venus-landing', 'venus', 'Venus approach · 1 km'],
+]) {
+  test(`${presetId} spawns at 1 km sunlit altitude with surface-matched velocity and upright radial attitude`, () => {
+    const sim = createSimulation(presetId);
+    const snap = sim.snapshot();
+    assert.equal(snap.dominantBody, bodyId);
+    near(length(snap.relative.position) - bodyRadius(bodyId), 1_000, 1e-6);
+    assert.ok(snap.telemetry.altitude > 900 && snap.telemetry.altitude <= 1_000);
+    assert.ok(Object.values(snap.relative.position).every(Number.isFinite));
+    assert.ok(Object.values(snap.relative.velocity).every(Number.isFinite));
+    assert.ok(Object.values(snap.attitude).every(Number.isFinite));
+    assert.ok(Number.isFinite(snap.telemetry.surfaceSpeed) && Number.isFinite(snap.telemetry.orbitalSpeed));
+
+    // Sunlit equatorial side.
+    const radialUp = unit(snap.relative.position);
+    assert.ok(dot(radialUp, unit(heliocentricState(bodyId, 0).position)) < -0.99);
+
+    // Surface-matched velocity + -2 m/s descent: ~0 m/s horizontal surface speed, ~2 m/s total surface speed.
+    near(snap.telemetry.surfaceSpeed, 2, 1e-4);
+    assert.equal(snap.sas, true);
+    assert.equal(snap.sasMode, 'stability');
+
+    // Upright radial attitude: nose (+Y in craft frame) aligns with radialUp.
+    const nose = rotate(vec(0, 1, 0), snap.attitude);
+    near(dot(nose, radialUp), 1, 1e-9);
+
+    assert.equal(orbitPresetLocation(presetId), expectedLabel);
+    assert.equal(framesIlluminatedGlobe(presetId), false);
+
+    // Camera reset does not use orbital pitch-up elevation.
+    const rig = createCamera({ addEventListener() {} });
+    rig.reset(presetId, 20);
+    assert.ok(rig.getState().flight.elevation < CAMERA_MAX_ELEVATION - 0.1);
+  });
+}

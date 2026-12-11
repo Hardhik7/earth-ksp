@@ -4,6 +4,7 @@ import { createLunarScatter } from './lunarScatter.js';
 import { createFallbackTexture, loadPlanetaryTexture } from './planetaryTextures.js';
 import { createDetailUniforms, updateDetailUniforms, updateShadowUniforms } from './surfaceDetail.js';
 import { createSurfacePatches } from './surfacePatches.js';
+import { createSurfaceTerrain } from './surfaceTerrain.js';
 import { getPlanetTier, presets } from './graphicsSettings.js';
 import { moonVertex, moonFragment } from './shaders/moon.glsl.js';
 
@@ -50,12 +51,14 @@ export function createMoon(scene, sun, quality = presets.default) {
 
   const surface = createSurfacePatches(scene, material, MOON_RADIUS);
   const scatter = createLunarScatter(scene, sun);
+  const terrain = createSurfaceTerrain(scene, 'moon', MOON_RADIUS, quality);
 
   const camRel = new Vector3(), originRel = new Vector3();
   const draw = (camera, origin, moon, flight = null) => {
     camRel.subVectors(camera, moon.position);
     originRel.subVectors(origin, moon.position);
     const camAlt = Math.max(0, camRel.length() - MOON_RADIUS);
+    const alt = Math.min(camAlt, Math.max(0, originRel.length() - MOON_RADIUS));
 
     material.uniforms.uMoonRot.value.set(Math.cos(moon.angle), Math.sin(moon.angle));
     material.uniforms.uCameraAltitude.value = camAlt;
@@ -65,6 +68,11 @@ export function createMoon(scene, sun, quality = presets.default) {
 
     surface(camRel, originRel, moon.angle);
     scatter(camera, origin, moon, camAlt, Boolean(flight?.mapActive));
+    if (!flight?.mapActive && alt < 25_000) {
+      terrain.update(moon.position, origin, camRel, moon.angle, sun, flight?.quality ?? quality);
+    } else {
+      terrain.hide();
+    }
   };
 
   draw.dispose = () => {
@@ -75,6 +83,7 @@ export function createMoon(scene, sun, quality = presets.default) {
     surface.dispose();
     material.dispose();
     scatter.dispose();
+    terrain.dispose();
   };
   return draw;
 }

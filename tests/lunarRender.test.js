@@ -25,7 +25,7 @@ test('lunar surface patches keep small local offsets at touchdown as the Moon mo
     const origin = add(moon.position, rotateEarth(vec(MOON_RADIUS), moon.angle));
     draw(add(origin, rotateEarth(vec(7, 3, 2), moon.angle)), origin, moon);
     const nearest = scene.children
-      .filter(c => !c.isInstancedMesh)
+      .filter(c => c.isMesh && !c.isInstancedMesh)
       .reduce((a, b) => a.position.lengthSq() < b.position.lengthSq() ? a : b);
     assert.ok(nearest.position.length() < 100);
     assert.ok(nearest.geometry.attributes.position.array.every(n => Math.abs(n) < 150));

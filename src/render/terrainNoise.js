@@ -1,16 +1,5 @@
 import { IcosahedronGeometry } from 'three';
-
-export const TERRAIN_BIOMES = {
-  mars: {
-    dustColor: [0.58, 0.25, 0.13],
-    rockColor: [0.27, 0.12, 0.075],
-    pebbleColor: [0.10, 0.08, 0.075],
-    hazeDay: [0.78, 0.43, 0.27],
-    hazeTwilight: [0.42, 0.56, 0.74],
-    boulderColors: [[0.20, 0.11, 0.08], [0.13, 0.10, 0.09], [0.34, 0.16, 0.10]],
-    swellAmp: 7.5, ridgeAmp: 4.2, detailAmp: 1.6, craterAmp: 3.8, hazeDensity: 1.0,
-  },
-};
+export { TERRAIN_BIOMES } from './terrainBiomes.js';
 
 export const smoothstep = (e0, e1, x) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
@@ -34,10 +23,10 @@ function noise3(x, y, z) {
 }
 
 export function sampleElevation(px, py, pz, b) {
-  const swell = (noise3(px * 0.0011, py * 0.0011, pz * 0.0011) - 0.5) * 2 * b.swellAmp;
+  const swell = noise3(px * 0.0011, py * 0.0011, pz * 0.0011) * 2 * b.swellAmp;
   const rRaw = Math.abs(noise3(px * 0.0042 + 13.7, py * 0.0042 - 7.1, pz * 0.0042 + 4.3) - 0.5) * 2;
   const ridge = (1 - rRaw) * (1 - rRaw) * b.ridgeAmp;
-  const detail = (noise3(px * 0.015 - 3.2, py * 0.015 + 9.4, pz * 0.015) - 0.5) * 2 * b.detailAmp;
+  const detail = noise3(px * 0.015 - 3.2, py * 0.015 + 9.4, pz * 0.015) * 2 * (b.detailAmp ?? 1.6);
   const cs = 680;
   const cx = Math.floor(px / cs), cy = Math.floor(py / cs), cz = Math.floor(pz / cs);
   const rx = (px / cs - cx) - (0.2 + 0.6 * hash3(cx, cy, cz));
@@ -45,7 +34,8 @@ export function sampleElevation(px, py, pz, b) {
   const rz = (pz / cs - cz) - (0.2 + 0.6 * hash3(cx, cy + 31, cz));
   const d = Math.hypot(rx, ry, rz) / (0.18 + 0.16 * hash3(cx, cy, cz + 47));
   const crater = d < 1.35 ? (d < 0.78 ? (d * d / 0.6084 - 1) * b.craterAmp : Math.exp(-Math.pow((d - 0.96) / 0.18, 2)) * b.craterAmp * 0.72) : 0;
-  return swell + ridge + detail + crater;
+  const h = swell + ridge + detail + crater;
+  return Number.isFinite(h) ? Math.max(0, h) : 0;
 }
 
 export function createRockGeometry() {

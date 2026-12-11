@@ -205,6 +205,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       shadows: quality.shadows,
       vehicleHeight: height,
       mapActive,
+      quality,
     });
     lunarMap(map, origin);
     const viewDistance = projection.subVectors(cameraPosition, map.focusPosition).length();
