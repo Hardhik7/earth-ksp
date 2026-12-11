@@ -27,6 +27,7 @@ export function createMissionsHud(flight) {
     pill.setAttribute('aria-expanded', String(!drawer.hidden));
     get('.mission-total').textContent = done.length + ' completed · ' + done.reduce((sum,m) => sum + m.points, 0) + ' exploration points';
     const active = tracker.active;
+    strip.dataset.objective = showStrip && tracker.pinned ? active.objectives[tracker.status(active).count]?.label ?? '' : '';
     strip.hidden = !showStrip || !drawer.hidden;
     strip.textContent = active.title + '  ' + active.objectives.map((_,i) => i < tracker.status(active).count ? '✓' : '○').join(' ');
     get('[data-action="strip"]').textContent = showStrip ? 'Hide mini-tracker' : 'Show mini-tracker';

@@ -37,13 +37,12 @@ import { createMobileControls } from './ui/mobileControls.js';
 import { createRightDrawers } from './ui/rightDrawers.js';
 import { createMobileFlightHud } from './ui/mobileFlightHud.js';
 import './ui/flight.css';
-import './ui/mobileFlightHud.css';
 function start() {
   const viewport = document.getElementById('viewport');
   const flight = document.getElementById('flight-interface');
   const vab = document.getElementById('vab');
   const missions = createMissionsHud(flight);
-  let renderer, builder, simulation;
+  let renderer, builder, simulation, stageLocked = false;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
   let orbitStart = isOrbitPreset(view) ? (view === 'orbit' ? true : view) : false;
@@ -57,7 +56,6 @@ function start() {
   let mapView = false, hudHidden = false, previous = null, backlog = 0, warp = 1, achieved = 1;
   const cheats = { ...DEFAULT_CHEATS };
   const audio = createEngineAudio();
-  let stageLocked = false;
   const stageRoot = document.getElementById('staging-stack');
   const staging = createStagingStack(stageRoot, edit => {
     if (!vab.hidden) builder.editStages(edit);
@@ -95,7 +93,7 @@ function start() {
     else if (multiplayer.room.warpRate > 1 || multiplayer.room.activeVote) multiplayer.room.stop();
     missions.beginFlight(!nextOrbit);
     orbitStart = nextOrbit;
-    // The shortcut loads the equipped lander on its own, ready for a descent burn.
+    phoneHud.reset();
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
     simulation = createSimulation(orbitStart, nextOrbit === 'rendezvous' && !multiplayer.targetId ? undefined : stack, launchSites.value);
     simulation.targets.trackPeers(multiplayer.sampleTarget);
@@ -160,7 +158,7 @@ function start() {
   const perfHud = createPerfHud(() => renderer?.getPerfInfo?.());
   const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
-  const phoneHud = createMobileFlightHud(flight, controls, drawers);
+  const phoneHud = createMobileFlightHud(flight, controls, drawers, { ...actions, online: () => !!multiplayer.room });
   const hud = createHud({ setStart, ...actions, toggleSas: controls.toggleSas, setSas: controls.setSas, setVelocityMode: controls.setVelocityMode });
   const stationHud = bindStation(multiplayer, () => simulation);
   const navball = createNavball(document.getElementById('attitude-ball'));
@@ -220,6 +218,7 @@ function start() {
   staging.revealNext();
   function openVab() {
     staging.clearHover();
+    phoneHud.reset();
     renderer?.clearPeers();
     multiplayer.idle();
     setHudHidden(false);
@@ -244,20 +243,21 @@ function start() {
     voteUi();
     if (!vab.hidden) { room?.idle(); return; }
     const elapsed = previous !== null ? (now - previous) / 1000 : 0;
-    backlog += elapsed;
+    const paused = phoneHud.isPaused();
+    if (!paused) backlog += elapsed;
     previous = now;
     const { axes, commands } = controls.read();
+    phoneHud.applyAxes(axes);
     if (simulation.onEva) axes.evaInput = evaHud.input();
     const cameraBasis = mapView ? null : renderer?.getCameraBasis?.();
     if (cameraBasis) axes.cameraBasis = cameraBasis;
     command(commands);
-    const frame = flyFrame(simulation, axes, warp, backlog, room, elapsed, room && (previousRoom !== room || previousGeneration !== room.syncGeneration));
+    const frame = paused ? { warp, backlog, simulated: 0 } : flyFrame(simulation, axes, warp, backlog, room, elapsed, room && (previousRoom !== room || previousGeneration !== room.syncGeneration));
     if (room && warp > 1 && room.warpRate === 1) simulation.cancelBurnWarp();
     previousRoom = room;
     previousGeneration = room?.syncGeneration;
     ({warp, backlog} = frame);
-    const {simulated} = frame;
-    if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
+    if (elapsed > 0) achieved += (frame.simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
     missions.update(snapshot, now);
     multiplayer.update(snapshot, warp, now, Math.min(simulation.warpLimit(), simulation.maxRailsRate));
@@ -270,8 +270,8 @@ function start() {
     mobileHud(snapshot, now);
     dockingHud(snapshot, cameraBasis);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
-    const paused = document.hidden || !vab.hidden;
-    audio.update(snapshot, { warp, inBuilder: !vab.hidden });
+    if (paused) audio.silence();
+    else audio.update(snapshot, { warp, inBuilder: !vab.hidden });
     const rendered = renderer.draw(snapshot, map, Math.min(elapsed || PHYSICS_STEP, 0.1), { warp, paused, peers, hudHidden, now });
     if (rendered) perfHud.frame(now);
     mapHud(map, snapshot);

@@ -48,6 +48,7 @@ export function createMissionTracker(storage = browserStorage()) {
   }
   return {
     status, evaluate,
+    get pinned() { return missionDefs.find(m => m.id === pinned); },
     get active() { return missionDefs.find(m => m.id === pinned) ?? missionDefs.find(m => !status(m).done) ?? missionDefs.at(-1); },
     pin(id) { if (missionDefs.some(m => m.id === id)) { pinned = id; persist(); } },
     beginFlight(pad) { fromPad = pad === true; flight = {}; },

@@ -76,10 +76,14 @@ export function createMobileControls(media, controls, actions) {
   let lastTelemetry = -Infinity;
   return (snapshot, now) => {
     if (!media.matches) return;
+    if (flight.classList.contains('phone-flight')) {
+      if (pointer !== null) release();
+      return;
+    }
     if (pointer !== null && !canSteer()) release();
     const locked = actions.isStageLocked();
     setProperty(stage, 'disabled', locked || !available());
-    if (!flight.classList.contains('phone-flight')) setProperty(stage, 'textContent', locked ? 'Locked' : 'Stage');
+    setProperty(stage, 'textContent', locked ? 'Locked' : 'Stage');
     setProperty(throttle, 'value', String(Math.round(snapshot.throttle * 100)));
     if (now - lastTelemetry < 100) return;
     lastTelemetry = now;
