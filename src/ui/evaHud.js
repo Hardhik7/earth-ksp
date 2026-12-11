@@ -4,7 +4,7 @@ import { flagSite } from '../physics/flagSites.js';
 import { graphics } from '../render/graphicsSettings.js';
 import './eva.css';
 
-export function createEvaHud(flight, simulation, store, enterView) {
+export function createEvaHud(flight, simulation, store, enterView, onFlagPlanted) {
   const panel = document.createElement('section');
   panel.className = 'eva-console'; panel.hidden = true;
   panel.innerHTML = `<button data-action="enter">EVA</button>
@@ -57,6 +57,7 @@ export function createEvaHud(flight, simulation, store, enterView) {
     if (!draft || owner !== simulation() || !owner.snapshot().eva?.grounded) return cancel();
     try {
       store.save({ ...draft, name: form.elements.site.value.trim() || draft.name, plaque: form.elements.plaque.value.trim() });
+      onFlagPlanted?.(draft.body);
       cancel();
     } catch { get('[role=status]').textContent = 'Site could not be saved to local storage.'; }
   };

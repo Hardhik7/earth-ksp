@@ -1,3 +1,4 @@
+import { createMissionsHud } from './ui/missionsHud.js';
 import { createFlagStore } from './physics/flagSites.js';
 import { createEvaHud } from './ui/evaHud.js';
 import { bindStation } from './ui/stationButton.js';
@@ -40,6 +41,7 @@ function start() {
   const viewport = document.getElementById('viewport');
   const flight = document.getElementById('flight-interface');
   const vab = document.getElementById('vab');
+  const missions = createMissionsHud(flight);
   let renderer;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
@@ -95,6 +97,7 @@ function start() {
     staging.clearHover();
     if (!multiplayer.room) multiplayer.idle();
     else if (multiplayer.room.warpRate > 1 || multiplayer.room.activeVote) multiplayer.room.stop();
+    missions.beginFlight(!nextOrbit);
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
@@ -157,7 +160,7 @@ function start() {
   const flagStore = createFlagStore(storage);
   const evaHud = createEvaHud(flight, () => simulation, flagStore, () => {
     controls.reset(); mapView = false; renderer?.exitFreeCam(); warp = 1;
-  });
+  }, missions.flag);
   const perfHud = createPerfHud(() => renderer?.getPerfInfo?.());
   const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
@@ -168,6 +171,7 @@ function start() {
   function doTeleport(patch, resetCam = true) {
     if (!simulation) return;
     if (multiplayer.room) multiplayer.room.stop();
+    missions.beginFlight(false);
     simulation.mutateState(state => applyTeleport(state, patch));
     warp = achieved = 1; backlog = 0; previous = null; mapView = false;
     controls.reset();
@@ -255,6 +259,7 @@ function start() {
     const {simulated} = frame;
     if (elapsed > 0) achieved += (simulated / elapsed - achieved) * (1 - Math.exp(-3 * elapsed));
     const snapshot = simulation.snapshot();
+    missions.update(snapshot, now);
     multiplayer.update(snapshot, warp, now, Math.min(simulation.warpLimit(), simulation.maxRailsRate));
     if (room?.localPad) avoidOccupiedPad(room, snapshot, id => { launchSites.selectPad(id); relocateOnPad(simulation, id); }, openVab);
     if (document.hidden) return;
