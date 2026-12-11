@@ -2,13 +2,15 @@ import { createSaturnRings } from './planetRings.js';
 import { giantTexture } from './gasGiants.js';
 import { bodyColors, distantBody, ownsSurface } from './scene.js';
 import { AdditiveBlending, BackSide, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
+  MeshLambertMaterial, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector3 } from 'three';
 import { getPlanetTier, presets } from './graphicsSettings.js';
 import { createFallbackTexture } from './planetaryTextures.js';
 import { planetDiffuse } from './shaders/planetDiffuse.js';
 import { bodies, planets, earthCenteredBody, parentState } from '../physics/solarSystem.js';
 import { length, sub } from '../physics/vectors.js';
 import { createSurfacePatches } from './surfacePatches.js';
+import { createMarsVisual } from './marsVisual.js';
+import { createSurfaceTerrain, TERRAIN_BIOMES } from './surfaceTerrain.js';
 
 function texture(id, width) {
   if (bodies[id].isGasGiant) return giantTexture(id, width);
@@ -93,28 +95,31 @@ export function createPlanets(scene) {
 
 function mountPlanet(scene, id) {
   const { radius, rotationPeriod } = bodies[id];
+  const marsVisual = id === 'mars' ? createMarsVisual(radius) : null;
   const makeMaterial = simple => (id === 'sun' ? new MeshBasicMaterial()
-    : simple ? new MeshLambertMaterial() : planetDiffuse());
+    : simple ? new MeshLambertMaterial() : marsVisual ? marsVisual.material : planetDiffuse());
   let simple = false;
   let material = makeMaterial(simple);
   let segW = 48, segH = 32;
   let geometry = new SphereGeometry(radius, segW, segH);
   const globe = new Mesh(geometry, material);
-  const halo = rim(id, geometry);
+  const halo = marsVisual ? null : rim(id, geometry);
   const group = new Group();
-  group.add(globe, halo);
+  group.add(globe, marsVisual ? marsVisual.atmosphere : halo);
   const rings = id === 'saturn' && createSaturnRings(radius);
   if (rings) group.add(rings.mesh);
   scene.add(group);
+  const terrain = TERRAIN_BIOMES[id] ? createSurfaceTerrain(scene, id, radius) : null;
+  const sunlight = new Vector3(1, 0, 0);
   let patches, resolution, albedo;
   const update = (snapshot, camera, origin, center, quality) => {
     const tier = getPlanetTier(quality);
-    halo.visible = tier.atmosphereRim;
+    if (halo) halo.visible = tier.atmosphereRim;
     const [nextW, nextH] = tier.segments;
     if (nextW !== segW || nextH !== segH) {
       const nextGeo = new SphereGeometry(radius, nextW, nextH);
       globe.geometry = nextGeo;
-      halo.geometry = nextGeo;
+      if (halo) halo.geometry = nextGeo;
       geometry.dispose();
       geometry = nextGeo;
       segW = nextW;
@@ -122,12 +127,13 @@ function mountPlanet(scene, id) {
     }
     if (id !== 'sun' && tier.simplePlanetMaterial !== simple) {
       const nextMat = makeMaterial(tier.simplePlanetMaterial);
-      if (albedo) {
+      if (marsVisual && tier.simplePlanetMaterial) nextMat.map = marsVisual.albedo;
+      else if (!marsVisual && albedo) {
         if (tier.simplePlanetMaterial) nextMat.map = albedo;
         else nextMat.uniforms.albedo.value = albedo;
       }
       globe.material = nextMat;
-      material.dispose();
+      if (!marsVisual || material !== marsVisual.material) material.dispose();
       material = nextMat;
       simple = tier.simplePlanetMaterial;
       if (patches) { patches.dispose(); patches = null; }
@@ -135,7 +141,7 @@ function mountPlanet(scene, id) {
     const relativeCamera = sub(camera, center);
     const nearby = length(relativeCamera) < radius * 6;
     const width = tier.planetTextureWidth;
-    if (resolution !== width) {
+    if (!marsVisual && resolution !== width) {
       albedo?.dispose();
       albedo = texture(id, width);
       if (id === 'sun' || simple) material.map = albedo;
@@ -143,10 +149,16 @@ function mountPlanet(scene, id) {
       material.needsUpdate = true;
       resolution = width;
     }
-    if (id !== 'sun' && !simple) {
-      material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
+    if (marsVisual && simple && material.map !== marsVisual.albedo) {
+      material.map = marsVisual.albedo;
+      material.needsUpdate = true;
     }
-    if (rings) rings.sunlight.copy(parentState(id, snapshot.time).position).negate().normalize();
+    if (id !== 'sun') {
+      sunlight.copy(parentState(id, snapshot.time).position).negate().normalize();
+      if (!simple && !marsVisual) material.uniforms.sunlight.value.copy(sunlight);
+    }
+    if (marsVisual) marsVisual.update(relativeCamera, sunlight, quality);
+    if (rings) rings.sunlight.copy(sunlight);
     group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
     globe.rotation.y = (snapshot.time % rotationPeriod) * 2 * Math.PI / rotationPeriod;
     globe.visible = !nearby;
@@ -154,13 +166,16 @@ function mountPlanet(scene, id) {
       patches ??= createSurfacePatches(scene, material, radius);
       patches(relativeCamera, sub(origin, center), globe.rotation.y);
     } else if (patches) { patches.dispose(); patches = null; }
+    terrain?.update(center, origin, relativeCamera, globe.rotation.y, sunlight, quality);
   };
   return { update, dispose() {
     patches?.dispose();
+    terrain?.dispose();
     if (rings) rings.dispose();
     group.removeFromParent();
-    halo.material.dispose();
-    material.dispose();
+    halo?.material.dispose();
+    if (!marsVisual || material !== marsVisual.material) material.dispose();
+    marsVisual?.dispose();
     geometry.dispose();
     albedo?.dispose();
   } };

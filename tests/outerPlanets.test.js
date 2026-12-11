@@ -226,7 +226,7 @@ test('Saturn, launchpad and Mars release all detached Three.js resources on each
       counts.set(key, live.size);
       const { textures, geometries } = renderer.info.memory;
       assert.equal(geometries, [...attached].filter(r => r.isBufferGeometry).length);
-      assert.equal(textures, scenario === false ? 6 : ring ? 2 : 1);
+      assert.equal(textures, scenario === false ? 6 : ring || (scenario === 'mars-orbit' && !quality.simplePlanetMaterial) ? 2 : 1);
     }
   }
 });

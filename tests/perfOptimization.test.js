@@ -243,7 +243,7 @@ test('SOI changes release mounted geometries, materials and texture uniforms', (
         for (const { value } of Object.values(material?.uniforms ?? {})) if (value?.isTexture) track(value);
       });
       const textures = [...live].filter(item => item.isTexture).length;
-      assert.equal(textures, ['earth', 'moon'].includes(soi) ? 6 : 1);
+      assert.equal(textures, ['earth', 'moon'].includes(soi) ? 6 : soi === 'mars' ? 2 : 1);
       if (!counts.has(soi)) counts.set(soi, live.size);
       assert.equal(live.size, counts.get(soi));
     }
