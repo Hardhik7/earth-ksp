@@ -1,6 +1,6 @@
 import { rendezvousCraft } from '../rocket/parts.js';
 import { normalizeVehicle } from '../rocket/legacyVehicle.js';
-import { moonAt } from './bodies.js';
+import { bodies } from './solarSystem.js';
 import { SOI_WARP_LEAD, soiCrossingTime } from './encounter.js';
 import { advanceDebris, coastDebris, railsBoundary, scatterWreck } from './debris.js';
 import { impactPosition } from './events.js';
@@ -14,13 +14,13 @@ import { editFlightStages } from '../rocket/stagePlan.js';
 import { burnSchedule } from '../rocket/burnTime.js';
 import { massProperties, supportDepth } from '../rocket/massProperties.js';
 import { steeringRate, thrustAxis } from './attitude.js';
-import { MOON_SOI, PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './constants.js';
+import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './constants.js';
 import { groundVelocity } from './earthFrame.js';
 import { propagateKepler } from './kepler.js';
 import { editNode, placeNode } from './maneuver.js';
 import { createState } from './state.js';
 import { getLaunchSite } from './launchSites.js';
-import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
+import { add, dot, length, rotate, rotateLocal, scale, unit, vec } from './vectors.js';
 import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
 import { dockingGeometry, dockingStep, followDock, toggleDockingMode, undock } from './docking.js';
 import { flightSnapshot } from './flightSnapshot.js';
@@ -175,12 +175,6 @@ export function simulateFlight(initialState) {
   function approachingEvent() {
     const burn = burnSchedule(state);
     if (burn?.remaining > 1e-8 && burn.warpStop <= state.time && state.time <= burn.start) return true;
-    const moon = moonAt(state.time);
-    const lunar = state.dominantBody === 'moon';
-    const offset = lunar ? state.position : sub(state.position, moon.position);
-    const velocity = lunar ? state.velocity : sub(state.velocity, moon.velocity);
-    const clearance = Math.abs(length(offset) - MOON_SOI);
-    if (clearance > SOI_WARP_LEAD * (length(velocity) + 1000)) return false;
     return soiCrossingTime(state, state.time, SOI_WARP_LEAD) <= SOI_WARP_LEAD;
   }
   function advanceRails(duration, input = {}) {
@@ -250,6 +244,10 @@ export function simulateFlight(initialState) {
 
   return { targets, applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,
     setupRendezvous: (peer = null) => mutateState(s => applyRendezvousScenario(s, targets, peer)),
+    get maxRailsRate() {
+      const body = bodies[state.dominantBody ?? 'earth'];
+      return length(state.position) > body.radius * 2 ? 1_000_000 : 100_000;
+    },
     get time() { return state.time; }, get warpInterrupted() { return warpInterrupted; },
     get dockingMode() { if (state.dockingMode) targets.update(); return state.dockingMode; },
     get burnWarpArmed() { return burnWarpStop !== null; }, cancelBurnWarp() { burnWarpStop = null; },

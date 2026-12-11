@@ -1,3 +1,4 @@
+import { createSolarControls } from './solarMap.js';
 import { setProperty } from './dom.js';
 import { add } from '../physics/vectors.js';
 
@@ -26,9 +27,10 @@ function encounterData(element, encounter) {
   setProperty(element, 'title', 'Periapsis altitude above the lunar surface. Closest approach is measured from the lunar centre. Search covers the next orbit or 14 days, whichever comes first.');
 }
 
-export function createOrbitMap(project) {
+export function createOrbitMap(project, focus = () => {}) {
   const approach = createApproachOverlay();
   const layer = get('map-layer');
+  const solarControls = createSolarControls(focus);
   const summary = get('apsides');
   const ship = get('map-ship');
   const ap = get('map-ap');
@@ -43,6 +45,7 @@ export function createOrbitMap(project) {
     setProperty(get('map-focus'), 'hidden', !map.active);
     encounterData(get('flight-encounter'), map.encounter);
     encounterData(get('planned-encounter'), map.node?.encounter);
+    solarControls(map, snapshot, pin);
     if (!map.active) return;
     setProperty(get('map-focus').firstChild, 'nodeValue', 'Focus: ' + map.focus + ' ');
     function pin(element, point) {

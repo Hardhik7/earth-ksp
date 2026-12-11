@@ -1,0 +1,106 @@
+import { AdditiveBlending, BackSide, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
+  RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace } from 'three';
+import { planetDiffuse } from './shaders/planetDiffuse.js';
+import { bodies, earthCenteredBody, parentState } from '../physics/solarSystem.js';
+import { length, sub } from '../physics/vectors.js';
+import { createSurfacePatches } from './surfacePatches.js';
+
+function texture(id, width) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = width / 2;
+  const ctx = canvas.getContext('2d');
+  const pixels = ctx.createImageData(width, canvas.height);
+  const palette = id === 'mars' ? [156,76,43] : id === 'venus' ? [218,180,119] : [255,193,85];
+  for (let y = 0; y < canvas.height; y++) {
+    const lat = (0.5 - y / canvas.height) * Math.PI;
+    for (let x = 0; x < width; x++) {
+      const lon = x * 2 * Math.PI / width;
+      const folds = Math.sin(3 * lon + 4 * lat) + 0.4 * Math.cos(11 * lon - 9 * lat);
+      const grain = Math.sin(23 * lon + folds * 7) * Math.sin(27 * lat + folds);
+      const pattern = id === 'venus' ? Math.sin(30 * lat + folds) : Math.sin(7 * lat + folds * 2);
+      const cap = id === 'mars' ? Math.min(1, Math.max(0, (Math.abs(lat) - 1.26 + folds * 0.035) * 12)) : 0;
+      const i = 4 * (y * width + x);
+      palette.forEach((v, k) => { pixels.data[i + k] = (v + 19 * pattern + 9 * grain) * (1 - cap) + 227 * cap; });
+      pixels.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = RepeatWrapping;
+  return map;
+}
+
+function rim(id, geometry) {
+  const solar = id === 'sun';
+  const outer = solar ? 1.28 : id === 'venus' ? 1.035 : 1.016;
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false, side: BackSide, blending: AdditiveBlending,
+    uniforms: { tint: { value: new Color(solar ? 0xffb64b : id === 'venus' ? 0xffba58 : 0xff937c) },
+      edge: { value: Math.sqrt(1 - 1 / outer ** 2) } },
+    vertexShader: `varying vec3 n; varying vec3 eye;
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.);
+        eye = -mv.xyz; n = normalMatrix * normal;
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `varying vec3 n; varying vec3 eye; uniform vec3 tint; uniform float edge;
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      void main() {
+        #include <logdepthbuf_fragment>
+        float depth = abs(dot(normalize(n), normalize(eye)));
+        gl_FragColor = vec4(tint, .62 * smoothstep(0., edge, depth));
+      }`,
+  });
+  const mesh = new Mesh(geometry, material);
+  mesh.scale.setScalar(outer);
+  return mesh;
+}
+
+export function createPlanets(scene) {
+  const items = ['mars', 'venus', 'sun'].map(id => {
+    const { radius, rotationPeriod } = bodies[id];
+    const material = id === 'sun' ? new MeshBasicMaterial() : planetDiffuse();
+    const geometry = new SphereGeometry(radius, 48, 32);
+    const globe = new Mesh(geometry, material);
+    const halo = rim(id, geometry);
+    const group = new Group();
+    group.add(globe, halo);
+    scene.add(group);
+    let patches, resolution, albedo;
+    return (snapshot, camera, origin, map, quality) => {
+      const center = earthCenteredBody(id, snapshot.time).position;
+      const relativeCamera = sub(camera, center);
+      const nearby = length(relativeCamera) < radius * 6;
+      group.visible = id === 'sun' ? map || snapshot.dominantBody === 'sun' :
+        map || nearby || snapshot.dominantBody === id || snapshot.dominantBody === 'sun';
+      if (group.visible) {
+        const width = quality.clouds ? 512 : 128;
+        if (resolution !== width) {
+          albedo?.dispose();
+          albedo = texture(id, width);
+          if (id === 'sun') material.map = albedo;
+          else material.uniforms.albedo.value = albedo;
+          material.needsUpdate = true;
+          resolution = width;
+        }
+        if (id !== 'sun') {
+          material.uniforms.sunlight.value.copy(parentState(id, snapshot.time).position).negate().normalize();
+        }
+        group.position.set(center.x - origin.x, center.y - origin.y, center.z - origin.z);
+        globe.rotation.y = (snapshot.time % rotationPeriod) * 2 * Math.PI / rotationPeriod;
+        globe.visible = !nearby;
+      }
+      if (nearby) {
+        patches ??= createSurfacePatches(scene, material, radius);
+        patches(relativeCamera, sub(origin, center), globe.rotation.y);
+      } else if (patches) { patches.dispose(); patches = null; }
+    };
+  });
+  return (...args) => items.forEach(update => update(...args));
+}

@@ -17,17 +17,17 @@ const PALETTES = {
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const finite = v => Number.isFinite(v) ? v : 0;
 
-export function computeVacuumBlend(altitude) {
-  const pNorm = Math.max(0, densityAt(altitude) / SEA_LEVEL_DENSITY);
+export function computeVacuumBlend(altitude, body) {
+  const pNorm = Math.max(0, densityAt(altitude, body) / SEA_LEVEL_DENSITY);
   const t = clamp01((altitude - 82_000) / (KARMAN_ALTITUDE + 6_000 - 82_000));
   const karmanFade = 1 - t * t * (3 - 2 * t);
   const confinement = Math.pow(pNorm, 0.34) * karmanFade;
   return clamp01(1 - confinement);
 }
 
-export function computePlumeParams(altitude, thrust, maxThrust, nozzleRadius, out = {}) {
+export function computePlumeParams(altitude, thrust, maxThrust, nozzleRadius, out = {}, body) {
   const throttle = maxThrust > 0 ? clamp01(thrust / maxThrust) : 0;
-  const vacuumBlend = computeVacuumBlend(altitude);
+  const vacuumBlend = computeVacuumBlend(altitude, body);
   const baseLength = Math.max(6.5, nozzleRadius * 11.5 + Math.sqrt(Math.max(0, maxThrust) / 100_000) * 1.65);
   const throttleScale = throttle > 0 ? 0.16 + 0.84 * Math.pow(throttle, 0.68) : 0;
   const length = baseLength * throttleScale * (1 + 0.36 * vacuumBlend);
@@ -144,7 +144,7 @@ export function createPlumeEffect() {
     const q = state.attitude;
     const time = finite(state.time);
     group.quaternion.set(q.x, q.y, q.z, q.w);
-    const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(state.relative?.position ?? state.position);
+    const altitude = state.dominantBody === 'moon' ? Infinity : altitudeOf(state.relative?.position ?? state.position, state.dominantBody);
     const engines = state.engines ?? noEngines;
     const bendEnabled = engines.length > 0 && !state.landed && !state.crashed && warp <= RAILS_WARP_THRESHOLD;
     const fresh = lastTime === undefined || lastVehicle !== state.vehicle || time < lastTime;
@@ -159,7 +159,7 @@ export function createPlumeEffect() {
     const turnZ = Math.tanh(2 * finite(rate?.x));
     airLocal.set(0, 0, 0);
     const airFrame = state.relative ?? state;
-    const airWeight = Math.sqrt(Math.max(0, finite(densityAt(altitude))) / SEA_LEVEL_DENSITY);
+    const airWeight = Math.sqrt(Math.max(0, finite(densityAt(altitude, state.dominantBody))) / SEA_LEVEL_DENSITY);
     if (bendEnabled && airWeight > 0 && airFrame.velocity) {
       inverseAttitude.copy(group.quaternion).invert();
       airLocal.copy(surfaceVelocity(airFrame)).applyQuaternion(inverseAttitude);
@@ -200,7 +200,7 @@ export function createPlumeEffect() {
         targetBend.set(steering * turnX - slipX, steering * turnZ - slipZ).clampLength(0, 0.45);
         jet.bend.lerp(targetBend, follow);
       }
-      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius, params), time, palette);
+      updateMaterials(jet.materials, computePlumeParams(altitude, thrust, part.thrust, radius, params, state.dominantBody), time, palette);
     }
   }
 

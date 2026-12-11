@@ -136,7 +136,7 @@ export function createPlasmaEffect() {
     const dt = prevTime === null || time < prevTime ? 0 : time - prevTime;
     prevTime = time;
 
-    const surfVel = surfaceVelocity(state);
+    const surfVel = surfaceVelocity(state.relative ?? state);
     const speed = state.telemetry?.surfaceSpeed ?? length(surfVel);
     const q = state.telemetry?.dynamicPressure ?? dynamicPressure(state);
     const rawIntensity = state.crashed || state.landed ? 0 : computeHeatingIntensity(speed, q);

@@ -1,3 +1,6 @@
+import { createPlanets } from './planets.js';
+import { createSolarRings } from './solarMap.js';
+import { bodies, earthCenteredBody } from '../physics/solarSystem.js';
 import { graphics } from './graphicsSettings.js';
 import { createRemoteCrafts } from './remoteCrafts.js';
 import { stackHeight } from '../rocket/vehicle.js';
@@ -12,7 +15,7 @@ import { createLunarMap } from './lunarMap.js';
 import { createEarth } from './earth.js';
 import { createRocketView } from './rocketView.js';
 import { createStars } from './stars.js';
-import { computeSunOcclusion, createSun } from './sun.js';
+import { bodyOcclusion, computeSunOcclusion, createSun } from './sun.js';
 import { createTrajectory } from './trajectory.js';
 import { createProjection } from './projection.js';
 import { createMapLaunchpads } from './mapView.js';
@@ -71,6 +74,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
   const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive());
   let quality = graphics.quality;
   const earth = createEarth(scene, sun.position, quality);
+  const planets = createPlanets(scene);
+  const rings = createSolarRings(scene);
   const moon = createMoon(scene, sun.position);
   const lunarMap = createLunarMap(scene);
   const rocket = createRocketView(scene);
@@ -140,8 +145,15 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
         paused: Boolean(options.paused),
       }, lastCameraWorld);
     }
+    if (!['night', 'dusk'].includes(sunParam)) {
+      sun.position.subVectors(earthCenteredBody('sun', snapshot.time).position, snapshot.position).normalize();
+    }
     const light = computeSceneLighting(snapshot, cameraPosition, sun.position, map.moon?.position);
     const mapActive = Boolean(map?.active || map?.mapView || map?.mode === 'map');
+    if (!mapActive && ['mars','venus'].includes(snapshot.dominantBody)) {
+      const { radius } = bodies[snapshot.dominantBody];
+      light.sunIntensity *= bodyOcclusion(snapshot.position, sun.position, map.center, radius).visibility;
+    }
     const daylight = light.effectiveDaylight.toFixed(3);
     if (daylight !== daylightStyle) {
       daylightStyle = daylight;
@@ -170,8 +182,13 @@ export function createRenderer(container, placeNode, isBlocked = () => false) {
       mapActive,
     });
     lunarMap(map, origin);
+    const viewDistance = projection.subVectors(cameraPosition, map.focusPosition).length();
+    map.solarVisible = mapActive && viewDistance > 2e9;
+    rings(map.solarVisible, snapshot.time, origin);
+    planets(snapshot, cameraPosition, origin, map.solarVisible, quality);
     stars(origin, light.effectiveStarDarkness, cameraPosition, pixelRatio);
     sunSky(cameraPosition, origin, light.effectiveDaylight, map.moon?.position, sun.position);
+    sunSky.mesh.visible = !map.solarVisible && snapshot.dominantBody !== 'sun';
     rocket(snapshot, sun.position, camera.position, origin, options, mapActive);
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);

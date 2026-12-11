@@ -1,5 +1,6 @@
 import { densityAt } from './atmosphere.js';
-import { ATMOSPHERE_TOP, EARTH_RADIUS, SEA_LEVEL_DENSITY, SURFACE_GRAVITY } from './constants.js';
+import { bodies } from './solarSystem.js';
+import { EARTH_RADIUS, SEA_LEVEL_DENSITY, SURFACE_GRAVITY } from './constants.js';
 import { landAt } from './coastlines.js';
 import { earthAngle, rotateEarth, surfaceVelocity } from './earthFrame.js';
 import { orbitalElements } from './orbit.js';
@@ -16,9 +17,9 @@ export function packStageIndex(state) {
 
 export function updateChute(state, dt) {
   const chute = state.chute;
-  if (state.dominantBody === 'moon' || chute.phase === 'packed' || state.landed || packStageIndex(state) < 0) return;
+  if (!densityAt(0, state.dominantBody) || chute.phase === 'packed' || state.landed || packStageIndex(state) < 0) return;
   const relative = surfaceVelocity(state);
-  const height = altitudeOf(state.position);
+  const height = altitudeOf(state.position, state.dominantBody);
   if (dot(relative, state.position) < 0) {
     const speed = length(relative);
     if (chute.phase === 'armed' && height < 8000 && speed < 650) chute.phase = 'drogue';
@@ -48,7 +49,7 @@ export function updateThermal(state, dt) {
   const i = state.activeStage;
   const relative = surfaceVelocity(state);
   const speed = length(relative);
-  const rho = state.dominantBody === 'moon' ? 0 : densityAt(altitudeOf(state.position));
+  const rho = densityAt(altitudeOf(state.position, state.dominantBody), state.dominantBody);
   // Stagnation-point convective flux (W/m²), lumped skin heat capacity (J/m²/K).
   const flux = 0.00013 * Math.sqrt(rho) * speed ** 3;
   state.heatFlux = flux;
@@ -79,9 +80,10 @@ export function recordFlight(state, properAcceleration = 0) {
   const mission = state.mission;
   mission.maxAltitude = Math.max(mission.maxAltitude, altitude);
   mission.peakG = Math.max(mission.peakG, properAcceleration / SURFACE_GRAVITY);
-  if (!mission.orbitAchieved && altitude > ATMOSPHERE_TOP) {
+  const top = bodies[state.dominantBody ?? 'earth'].atmosphere?.top ?? 0;
+  if (!mission.orbitAchieved && altitude > top) {
     const orbit = orbitalElements(state);
-    mission.orbitAchieved = Boolean(orbit?.bound && orbit.pe.altitude > ATMOSPHERE_TOP);
+    mission.orbitAchieved = Boolean(orbit?.bound && orbit.pe.altitude > top);
   }
 }
 
@@ -107,7 +109,7 @@ export function resolveContact(state, time) {
 
   const lunar = state.dominantBody === 'moon';
   const ground = rotateEarth(localUp, -earthAngle(time));
-  const splashdown = !lunar && groundRadius(state.position, time, 'earth', state.selectedLaunchSiteId) <= EARTH_RADIUS &&
+  const splashdown = (state.dominantBody ?? 'earth') === 'earth' && groundRadius(state.position, time, 'earth', state.selectedLaunchSiteId) <= EARTH_RADIUS &&
     !landAt(Math.atan2(-ground.z, ground.x) * 180 / Math.PI, Math.asin(ground.y) * 180 / Math.PI);
   const deployed = state.chute.phase === 'main' || state.chute.phase === 'drogue';
   const main = state.chute.phase === 'main' && packStageIndex(state) >= 0 && state.chute.inflation > 0;

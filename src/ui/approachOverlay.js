@@ -1,3 +1,4 @@
+import { earthCenteredBody, parentState } from '../physics/solarSystem.js';
 import { closestApproach } from '../physics/rendezvous.js';
 import { sub, add } from '../physics/vectors.js';
 
@@ -7,16 +8,18 @@ export function createApproachOverlay() {
   const targetPin = document.getElementById('ca-target');
   let result, epoch, lastId, lastNode;
   return (snapshot, map, pin) => {
-    const { time, target, maneuver, relative } = snapshot;
+    const { time, maneuver, relative } = snapshot;
+    const planet = relative.dominantBody === 'sun' && map.planetTarget;
+    const target = planet ? { ...parentState(planet, time), soi: 'sun', peerId: planet } : snapshot.target;
     const eligible = target && target.soi === relative.dominantBody && !snapshot.landed && !snapshot.crashed && !target.landed;
     const node = maneuver?.epoch >= time ? maneuver : null;
     if (!eligible) {
       result = null;
       lastId = null;
     } else if (lastId !== target.peerId || lastNode !== node || Math.abs(time - epoch) >= 0.25) {
-      const center = map.moon;
-      const orbit = target.soi === 'moon' ? { dominantBody:'moon',
-        position:sub(target.position,center.position), velocity:sub(target.velocity,center.velocity) } : target;
+      const center = earthCenteredBody(target.soi, time);
+      const orbit = planet ? { ...target, dominantBody: 'sun' } : { dominantBody: target.soi,
+        position:sub(target.position,center.position), velocity:sub(target.velocity,center.velocity) };
       result = closestApproach(node?.postBurn ?? relative, orbit, node ? node.epoch-time : 0);
       epoch = time;
       lastId = target.peerId;

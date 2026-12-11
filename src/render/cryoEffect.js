@@ -1,6 +1,7 @@
 import { Group, Object3D, Vector3 } from 'three';
 import { createPool } from './cryoParticles.js';
-import { EARTH_GM, PHYSICS_STEP, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
+import { bodyGM } from '../physics/bodies.js';
+import { PHYSICS_STEP, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 const MAX_ALTITUDE = 350;
 const SHEDDING_CEILING = 280;
 const FORWARD = new Vector3(0, 0, 1);
@@ -228,10 +229,10 @@ export function createCryoEffect() {
     const throttle = nozzle ? clamp01(state.throttle) : 0;
     const base = vehicle[stage].base + (state.comY ?? 0);
     rocketUp.set(0, 1, 0).applyQuaternion(attitude);
-    up.copy(state.position);
+    up.copy(state.relative?.position ?? state.position);
     const radius = up.length();
     up.multiplyScalar(1 / Math.max(1, radius));
-    const gravity = EARTH_GM / Math.max(1, radius * radius);
+    const gravity = bodyGM(state.dominantBody) / Math.max(1, radius * radius);
     iceLight.uThrottle.value = throttle;
     if (sunDirection) iceLight.uSunDirection.value.copy(sunDirection);
     if (nozzle) iceLight.uNozzlePosition.value.set(nozzle.x, nozzle.y - nozzle.height / 2 - base, nozzle.z)

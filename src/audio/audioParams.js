@@ -16,8 +16,8 @@ export function isWarpMuted(warp = 1) {
   return Number(warp) > RAILS_WARP_THRESHOLD;
 }
 
-export function computeDensityMuffling(altitude = 0) {
-  const density = densityAt(altitude);
+export function computeDensityMuffling(altitude = 0, body) {
+  const density = densityAt(altitude, body);
   const densityRatio = clamp01(density / SEA_LEVEL_DENSITY);
   const transmission = densityRatio > 0 ? Math.log1p(2000 * densityRatio) / Math.log1p(2000) : 0;
   const lowpassHz = transmission >= 1
@@ -94,7 +94,7 @@ export function computeAudioParams(snapshot, { warp = 1, inBuilder = false, mute
   const warpMuted = isWarpMuted(warp);
   const silenced = Boolean(muted || inBuilder || warpMuted || snapshot?.crashed);
   const altitude = snapshot?.telemetry?.altitude ?? 0;
-  const muffling = computeDensityMuffling(snapshot?.dominantBody === 'moon' ? Infinity : altitude);
+  const muffling = computeDensityMuffling(altitude, snapshot?.dominantBody);
   const engine = computeEngineAudio(snapshot, muffling.transmission);
   const aero = computeAeroAudio(snapshot);
 

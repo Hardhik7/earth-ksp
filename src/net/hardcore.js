@@ -1,7 +1,7 @@
 import { claimPad, padMessage } from './roomPads.js';
 import { isLaunchSiteId } from '../physics/launchSites.js';
 
-export const WARP_RATES = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000];
+export const WARP_RATES = [1, 2, 4, 10, 50, 100, 1000, 10000, 100000, 1000000];
 
 // All timestamps on the wire are simulation epochs or durations. Peers' monotonic
 // clocks have unrelated origins, including two tabs on the same computer.

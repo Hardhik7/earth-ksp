@@ -15,7 +15,7 @@ export const ORBIT_ALTITUDE = 500_000;
 export const radialAttitude = Object.freeze({ x: Math.SQRT1_2, y: Math.SQRT1_2, z: 0, w: 0 });
 
 export function groundRadius(inertial, time = 0, body = 'earth', launchSiteId) {
-  if (body === 'moon') return bodyRadius(body);
+  if (body !== 'earth') return bodyRadius(body);
   const position = rotateEarth(inertial, -launchSiteAngle(launchSiteId, earthAngle(time)));
   const offset = sub(position, PAD_ANCHOR);
   return offset.x > -1 && Math.hypot(offset.y, offset.z) <= PAD_RADIUS
@@ -27,8 +27,8 @@ export function createState(orbit = false, vehicle = stages, launchSiteId) {
   vehicle = normalizeVehicle(vehicle);
   const selectedLaunchSiteId = getLaunchSite(launchSiteId).id;
   const lunar = orbit === 'lunar-orbit';
-  const dominantBody = lunar ? 'moon' : 'earth';
-  const altitude = lunar ? 100_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
+  const dominantBody = lunar ? 'moon' : orbit === 'mars-orbit' ? 'mars' : 'earth';
+  const altitude = lunar ? 100_000 : orbit === 'mars-orbit' ? 300_000 : orbit ? ORBIT_ALTITUDE : PAD_HEIGHT;
   const radius = bodyRadius(dominantBody) + altitude;
   const position = orbit ? vec(radius, 0, 0) : launchSitePosition(selectedLaunchSiteId, 0, PAD_HEIGHT);
   const state = {

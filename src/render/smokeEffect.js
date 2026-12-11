@@ -3,7 +3,7 @@ import {
   Mesh, NormalBlending, ShaderMaterial, Vector3, DoubleSide,
 } from 'three';
 import { groundVelocity } from '../physics/earthFrame.js';
-import { moonAt } from '../physics/bodies.js';
+import { earthCenteredBody } from '../physics/solarSystem.js';
 import { groundRadius } from '../physics/state.js';
 import { add, cross, dot, length, rotate, scale, sub, unit, vec } from '../physics/vectors.js';
 import { SMOKE_FRAGMENT_SHADER, SMOKE_VERTEX_SHADER } from './shaders/smoke.glsl.js';
@@ -129,8 +129,8 @@ export function createSmokeEffect() {
 
   function update(state, sunDirection, cameraLocalPos, origin = state.position, visualOffset = vec()) {
     if (sunDirection) material.uniforms.uSunDirection.value.copy(sunDirection).normalize();
-    if (state.dominantBody === 'moon') {
-      const offset = moonAt(state.time).position;
+    if (state.dominantBody && state.dominantBody !== 'earth') {
+      const offset = earthCenteredBody(state.dominantBody, state.time).position;
       origin = sub(origin, offset);
       state = { ...state, position: state.relative?.position ?? sub(state.position, offset) };
     }

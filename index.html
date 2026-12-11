@@ -25,6 +25,10 @@
         <span id="map-ship" title="Active rocket"></span>
         <span id="ca-craft" class="ca-pin" hidden></span><span id="ca-target" class="ca-pin target" hidden></span>
         <span id="map-ap" class="map-pin"></span>
+        <button class="planet-label" id="planet-sun" hidden>Sun</button>
+        <button class="planet-label" id="planet-earth" hidden>Earth</button>
+        <button class="planet-label" id="planet-venus" hidden>Venus</button>
+        <button class="planet-label" id="planet-mars" hidden>Mars</button>
         <span id="map-moon" class="moon-label" hidden>Moon</span>
         <span id="map-encounter" class="encounter-pin" hidden>Moon encounter</span>
         <span id="node-encounter" class="encounter-pin planned" hidden>Planned encounter</span>
@@ -42,6 +46,7 @@
             <button type="button" id="pad" aria-pressed="true">Launchpad</button>
             <select id="flight-launch-site" class="launch-site-select" aria-label="Base for Launchpad reset"></select>
             <button type="button" id="orbit" aria-pressed="false">500 km orbit</button>
+            <button type="button" id="mars-orbit" title="300 km Mars orbit" aria-pressed="false">Mars orbit</button>
             <button type="button" id="lunar-orbit" title="100 km lunar orbit" aria-pressed="false">Lunar orbit</button>
             <button type="button" id="rendezvous" title="500 km orbit, 30 m from target" aria-pressed="false">Rendezvous</button>
             <button type="button" id="map" aria-pressed="false">Map <kbd>M</kbd></button>
@@ -76,6 +81,9 @@
           <div><dt title="Apoapsis">Ap</dt><dd id="apsis-ap">&mdash;</dd></div>
           <div><dt title="Periapsis">Pe</dt><dd id="apsis-pe">&mdash;</dd></div>
         </dl>
+        <div id="transfer" hidden><label>Transfer target <select id="transfer-target" aria-label="Transfer target">
+          <option value="">None</option><option value="mars">Mars</option><option value="venus">Venus</option>
+        </select></label><output id="transfer-phase"></output></div>
         <div id="flight-encounter" class="encounter-data" hidden></div>
         <button id="map-focus" class="map-focus" hidden>Focus: Rocket <kbd>Tab</kbd></button>
         <p id="node-hint" hidden>Click the orbit to place a node.</p>

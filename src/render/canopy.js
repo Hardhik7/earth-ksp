@@ -37,7 +37,7 @@ export function createCanopy() {
       const stage = state.vehicle[index];
       const mount = stage.nodes.find(p => p.type === 'chutes');
       const height = mount.y + mount.height / 2 - state.vehicle[state.activeStage].base - state.comY;
-      const air = surfaceVelocity(state);
+      const air = surfaceVelocity(state.relative ?? state);
       direction.set(-air.x, -air.y, -air.z).normalize();
       group.quaternion.setFromUnitVectors(up, direction);
       group.position.copy(up).applyQuaternion(state.attitude).multiplyScalar(height);

@@ -39,8 +39,8 @@ function start() {
   let renderer;
   let vehicle = compileCraft(presets[1].craft);
   const view = new URLSearchParams(location.search).get('view');
-  let orbitStart = view === 'lunar-orbit' ? view : view === 'orbit';
-  const focuses = ['Rocket', 'Earth', 'Moon'];
+  let orbitStart = ['lunar-orbit', 'mars-orbit'].includes(view) ? view : view === 'orbit';
+  const focuses = ['Rocket', 'Earth', 'Moon', 'Sun', 'Venus', 'Mars'];
   let focusIndex = 0;
   let simulation;
   const multiplayer = createMultiplayer();
@@ -150,12 +150,13 @@ function start() {
     changeWarp: direction => {
       simulation.cancelBurnWarp();
       const index = Math.max(0, Math.min(warpRates.length - 1, warpRates.indexOf(warp) + direction));
+      const requested = Math.min(warpRates[index], simulation.maxRailsRate);
       if (multiplayer.room) {
         if (direction < 0 && multiplayer.count) multiplayer.room.stop();
-        else multiplayer.room.propose(multiplayer.count ? warpRates[index] : Math.min(warpRates[index], simulation.warpLimit()));
+        else multiplayer.room.propose(multiplayer.count ? requested : Math.min(requested, simulation.warpLimit()));
         return;
       }
-      warp = Math.min(warpRates[index], simulation.warpLimit());
+      warp = Math.min(requested, simulation.warpLimit());
     },
   };
   const controls = createControls(actions);
@@ -169,7 +170,7 @@ function start() {
     simulation.targets.toggleStation();
   };
   const navball = createNavball(document.getElementById('attitude-ball'));
-  const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin));
+  const mapHud = createOrbitMap((point, origin) => renderer.project(point, origin), name => { focusIndex = focuses.indexOf(name); });
   function doTeleport(patch, resetCam = true) {
     if (!simulation) return;
     if (multiplayer.room) multiplayer.room.stop();
@@ -198,8 +199,8 @@ function start() {
       multiplayer.room?.stop();
       warp = 1;
     } else if (simulation.armBurnWarp()) {
-      if (multiplayer.room) multiplayer.room.propose(warpRates.at(-1));
-      else warp = warpRates.at(-1);
+      if (multiplayer.room) multiplayer.room.propose(simulation.maxRailsRate);
+      else warp = simulation.maxRailsRate;
     }
   });
   function openFlight(nextOrbit) {

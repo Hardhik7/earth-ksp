@@ -1,5 +1,5 @@
 import { bodyRadius } from '../physics/bodies.js';
-import { MOON_SOI } from '../physics/constants.js';
+import { bodies } from '../physics/solarSystem.js';
 import { inboundCrossingTime, keplerArc, outboundCrossingTime } from '../physics/kepler.js';
 import { dot, length } from '../physics/vectors.js';
 
@@ -12,7 +12,7 @@ export function createMapArc(state, orbit, outerRadius, center, limit = Infinity
   // visible arc at the outbound crossing and end it at the first impact.
   const entersView = inside && orbit.peri < radius ? outboundCrossingTime(state, radius) : 0;
   const impact = orbit.peri < radius ? inboundCrossingTime(state, radius, true) : Infinity;
-  const soiExit = state.dominantBody === 'moon' ? outboundCrossingTime(state, MOON_SOI) : Infinity;
+  const soiExit = state.dominantBody === 'sun' ? Infinity : outboundCrossingTime(state, bodies[state.dominantBody ?? 'earth'].soi);
   const stop = Math.min(limit, impact, soiExit);
   if (stop <= entersView) return null;
 

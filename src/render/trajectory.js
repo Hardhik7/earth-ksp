@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, LineBasicMaterial, LineSegments } from 'three';
+import { bodies, earthCenteredBody } from '../physics/solarSystem.js';
 import { bodyRadius, moonAt } from '../physics/bodies.js';
 import { MOON_ORBIT_RADIUS, MOON_SOI } from '../physics/constants.js';
 import { predictEncounter } from '../physics/encounter.js';
@@ -11,8 +12,9 @@ import { createMapArc } from './mapArc.js';
 export function mapFrame(snapshot, active, focus = 'Rocket') {
   const relative = snapshot.relative;
   const moon = moonAt(snapshot.time);
-  const lunar = relative.dominantBody === 'moon';
-  const center = lunar ? moon.position : vec();
+  const primary = relative.dominantBody ?? 'earth';
+  const lunar = primary === 'moon';
+  const center = earthCenteredBody(relative.dominantBody, snapshot.time).position;
   const radius = bodyRadius(relative.dominantBody);
   const inFlight = active && !snapshot.landed;
   const orbit = inFlight ? orbitalElements(relative) : null;
@@ -22,11 +24,12 @@ export function mapFrame(snapshot, active, focus = 'Rocket') {
     encounter || node?.encounter ? MOON_ORBIT_RADIUS * 1.5 : 0);
   const pathExtent = orbit?.bound ? orbit.apo : orbit ? openRadius : length(relative.position);
   const predictedExtent = node?.predicted?.bound ? node.predicted.apo : node ? openRadius : 0;
-  const shipExtent = Math.max(radius, Math.min(Math.max(pathExtent, predictedExtent),
-    lunar ? MOON_SOI : MOON_ORBIT_RADIUS * 1.5));
-  const extent = focus === 'Earth' ? MOON_ORBIT_RADIUS * 1.14 : focus === 'Moon'
+  const frameLimit = primary === 'earth' ? MOON_ORBIT_RADIUS * 1.5 : bodies[primary].soi;
+  const shipExtent = Math.max(radius, Math.min(Math.max(pathExtent, predictedExtent), frameLimit));
+  const distant = ['Sun','Mars','Venus'].includes(focus);
+  const extent = distant ? bodies.mars.a * 1.15 : focus === 'Earth' ? MOON_ORBIT_RADIUS * 1.14 : focus === 'Moon'
     ? (lunar ? shipExtent : MOON_SOI * 1.15) : shipExtent;
-  const focusPosition = focus === 'Rocket' ? snapshot.position : focus === 'Moon' ? moon.position : vec();
+  const focusPosition = focus === 'Rocket' ? snapshot.position : earthCenteredBody(focus.toLowerCase(), snapshot.time).position;
   return { active, orbit, node, openRadius, extent, encounter, relative, center, moon, focus, focusPosition };
 }
 

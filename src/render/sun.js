@@ -12,7 +12,7 @@ const SUN_QUAD_SIZE = SUN_SKY_RADIUS * 0.84;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-function bodyOcclusion(cam, sunDir, center, radius) {
+export function bodyOcclusion(cam, sunDir, center, radius) {
   const vx = center.x - cam.x;
   const vy = center.y - cam.y;
   const vz = center.z - cam.z;

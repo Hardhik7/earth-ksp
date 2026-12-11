@@ -2,7 +2,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { orbitGestures } from './orbitGestures.js';
 import { computeHeatingIntensity } from '../physics/atmosphere.js';
 import { bodyRadius } from '../physics/bodies.js';
-import { ATMOSPHERE_TOP, EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
+import { bodies } from '../physics/solarSystem.js';
+import { EARTH_RADIUS, RAILS_WARP_THRESHOLD } from '../physics/constants.js';
 import { NORTH_AXIS } from '../physics/earthFrame.js';
 import { dot, unit } from '../physics/vectors.js';
 import { smoothstep } from './atmosphereMath.js';
@@ -33,7 +34,7 @@ export function computeCameraShake(snapshot) {
   // Pad clearance can round slightly below zero at rest.
   const nearPad = altitude >= -1e-6 && (snapshot.landed || radialSpeed >= 0);
   const liftoff = clamp(thrustScale * (nearPad ? 1 - smoothstep(30, 220, altitude) : 0), 0, 1);
-  const heating = !snapshot.landed && altitude < ATMOSPHERE_TOP && radialSpeed < -40
+  const heating = !snapshot.landed && altitude < (bodies[snapshot.dominantBody ?? 'earth'].atmosphere?.top ?? 0) && radialSpeed < -40
     ? smoothstep(0.25, 0.75, computeHeatingIntensity(surfaceSpeed, dynamicPressure)) * smoothstep(40, 80, -radialSpeed)
     : 0;
   const intensity = clamp(liftoff * 0.72 + heating * 0.85, 0, 1);
@@ -127,17 +128,25 @@ export function createCamera(canvas, isBlocked = () => false) {
   }, ratio => {
     if (mapActive) {
       const current = mapState.zoomByFocus[mapState.focus] ?? 1;
-      mapState.zoomByFocus[mapState.focus] = clamp(current * ratio, 0.003, 300);
+      mapState.zoomByFocus[mapState.focus] = clamp(current * ratio, 1e-6, 1e6);
     } else {
       flight.distance = clamp(flight.distance * ratio, 9, 27_000_000);
     }
   });
 
+  let primaryCenter, primaryRadius;
   function clampBodies(moonPos) {
     cameraWorld.copy(absolute).add(camera.position);
     if (cameraWorld.length() < EARTH_RADIUS + 3) {
       cameraWorld.setLength(EARTH_RADIUS + 3);
       camera.position.copy(cameraWorld).sub(absolute);
+    }
+    if (primaryCenter) {
+      lunarOffset.subVectors(cameraWorld, primaryCenter);
+      if (lunarOffset.length() < primaryRadius + 3) {
+        cameraWorld.copy(lunarOffset.setLength(primaryRadius + 3)).add(primaryCenter);
+        camera.position.copy(cameraWorld).sub(absolute);
+      }
     }
     if (moonPos) {
       lunarOffset.copy(cameraWorld).sub(moonPos);
@@ -175,7 +184,7 @@ export function createCamera(canvas, isBlocked = () => false) {
     camera.lookAt(lookTarget);
     camera.updateMatrixWorld();
 
-    const far = Math.max(5.1e9, 2 * (cameraWorld.length() + mapExtent));
+    const far = Math.max(mapActive || primaryRadius > 1e8 ? 1e12 : 5.1e9, 2 * (cameraWorld.length() + mapExtent));
     if (camera.far !== far) {
       camera.far = far;
       camera.updateProjectionMatrix();
@@ -188,6 +197,8 @@ export function createCamera(canvas, isBlocked = () => false) {
     const relPos = map.relative?.position ?? (map.center
       ? { x: position.x - map.center.x, y: position.y - map.center.y, z: position.z - map.center.z }
       : position);
+    primaryCenter = map.center;
+    primaryRadius = bodyRadius(map.relative?.dominantBody);
     const moonPos = map.moon?.position;
     const mapExtent = map.extent ?? EARTH_RADIUS;
     mapActive = Boolean(map.active);
@@ -200,7 +211,7 @@ export function createCamera(canvas, isBlocked = () => false) {
       mapState.focus = focusName;
       const zoom = mapState.zoomByFocus[focusName] ?? 1;
       const halfFov = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect || 1));
-      const mapDistance = clamp(mapExtent * 1.22 * zoom / Math.sin(halfFov), 1000, 3e9);
+      const mapDistance = clamp(mapExtent * 1.22 * zoom / Math.sin(halfFov), 1000, 2e12);
 
       target.set(focusPos.x - absolute.x, focusPos.y - absolute.y, focusPos.z - absolute.z);
       applyOrbitPose(target, NORTH_VEC, mapState.azimuth, mapState.elevation, mapDistance, moonPos, mapExtent);

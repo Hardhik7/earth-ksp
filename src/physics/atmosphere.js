@@ -1,28 +1,22 @@
-import {
-  ATMOSPHERE_SCALE_HEIGHT, ATMOSPHERE_TOP, KARMAN_ALTITUDE, SEA_LEVEL_DENSITY,
-} from './constants.js';
+import { atmosphereDensity } from './solarSystem.js';
 import { surfaceVelocity } from './earthFrame.js';
 import { altitudeOf } from './state.js';
 import { dot, length, scale } from './vectors.js';
 
-export function densityAt(altitude) {
-  if (altitude >= ATMOSPHERE_TOP) return 0;
-  const h = Math.max(0, altitude);
-  const t = Math.max(0, (h - KARMAN_ALTITUDE) / (ATMOSPHERE_TOP - KARMAN_ALTITUDE));
-  return SEA_LEVEL_DENSITY * Math.exp(-h / ATMOSPHERE_SCALE_HEIGHT) * (1 - t * t * (3 - 2 * t));
-}
+export const densityAt = (altitude, body) => atmosphereDensity(body, altitude);
+const densityOf = state => densityAt(altitudeOf(state.position, state.dominantBody), state.dominantBody);
 
 export function dynamicPressure(state) {
   if (state.dominantBody === 'moon') return 0;
   const relative = surfaceVelocity(state);
-  return 0.5 * densityAt(altitudeOf(state.position)) * dot(relative, relative);
+  return 0.5 * densityOf(state) * dot(relative, relative);
 }
 
 export function dragAcceleration(state, diameter, mass, extraDragArea = 0) {
   if (state.dominantBody === 'moon') return { x: 0, y: 0, z: 0 };
   const relative = surfaceVelocity(state);
   const area = Math.PI * (diameter / 2) ** 2;
-  return scale(relative, -0.5 * densityAt(altitudeOf(state.position)) * (0.25 * area + extraDragArea) * length(relative) / mass);
+  return scale(relative, -0.5 * densityOf(state) * (0.25 * area + extraDragArea) * length(relative) / mass);
 }
 
 const clamp01 = v => Math.max(0, Math.min(1, v));

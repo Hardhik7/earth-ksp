@@ -1,4 +1,5 @@
-import { EARTH_GM, EARTH_RADIUS, MOON_MEAN_MOTION, MOON_ORBIT_RADIUS } from './constants.js';
+import { earthCenteredBody } from './solarSystem.js';
+import { EARTH_GM, EARTH_RADIUS } from './constants.js';
 import { length, scale, sub, unit, vec } from './vectors.js';
 
 import { canUseDockingMode, craftPort, STATION_FACE_Y } from './docking.js';
@@ -19,10 +20,11 @@ export function applyRendezvousScenario(state, targets, peer = null) {
   state.holdAttitude = null;
   state.velocityMode = 'target';
   if (peer && !peer.landed) {
-    state.dominantBody = peer.soi === 'moon' ? 'moon' : 'earth';
+    state.dominantBody = peer.soi ?? 'earth';
+    const center = earthCenteredBody(state.dominantBody, state.time);
     const dir = length(peer.velocity) > 1e-3 ? unit(peer.velocity) : vec(0, 0, -1);
-    state.position = sub(peer.position, scale(dir, RENDEZVOUS_OFFSET_METERS));
-    state.velocity = { ...peer.velocity };
+    state.position = sub(sub(peer.position, center.position), scale(dir, RENDEZVOUS_OFFSET_METERS));
+    state.velocity = sub(peer.velocity, center.velocity);
   } else {
     state.dominantBody = 'earth';
     targets.setStation(true);
@@ -58,18 +60,11 @@ export function createTargetTracker(state) {
       if (state.velocityMode === 'target') state.velocityMode = 'auto';
       return;
     }
-    const lunar = state.dominantBody === 'moon';
-    const angle = state.time * MOON_MEAN_MOTION;
-    const x = lunar ? MOON_ORBIT_RADIUS * Math.cos(angle) : 0;
-    const z = lunar ? -MOON_ORBIT_RADIUS * Math.sin(angle) : 0;
+    const center = earthCenteredBody(state.dominantBody, state.time);
     for (const k of axes) {
-      relative.position[k] = target.position[k] - state.position[k];
-      relative.velocity[k] = state.velocity[k] - target.velocity[k];
+      relative.position[k] = (target.position[k] - center.position[k]) - state.position[k];
+      relative.velocity[k] = state.velocity[k] - (target.velocity[k] - center.velocity[k]);
     }
-    relative.position.x -= x;
-    relative.position.z -= z;
-    relative.velocity.x += z * MOON_MEAN_MOTION;
-    relative.velocity.z -= x * MOON_MEAN_MOTION;
     relative.distance = Math.hypot(relative.position.x, relative.position.y, relative.position.z);
   }
   return { update, toggleStation() { spawned = !spawned; update(); },

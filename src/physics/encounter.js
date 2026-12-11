@@ -1,40 +1,48 @@
-import { ATMOSPHERE_TOP, EARTH_GM, EARTH_RADIUS, MOON_MEAN_MOTION, MOON_ORBIT_RADIUS, MOON_SOI } from './constants.js';
-import { bodyRadius, moonAt } from './bodies.js';
+import { ATMOSPHERE_TOP, EARTH_GM, EARTH_RADIUS } from './constants.js';
+import { bodies, parentState } from './solarSystem.js';
+import { childrenOf } from './soi.js';
+import { bodyRadius } from './bodies.js';
 import { inboundCrossingTime, outboundCrossingTime, propagateKepler } from './kepler.js';
 import { orbitalElements } from './orbit.js';
 import { dot, length, sub } from './vectors.js';
 
 export const SOI_WARP_LEAD = 30;
 const day = 86_400;
-const inner = MOON_ORBIT_RADIUS - MOON_SOI;
 
-function relativePoint(state, epoch, t) {
+
+function relativePoint(state, epoch, t, child) {
   const ship = propagateKepler(state, t);
-  const moon = moonAt(epoch + t);
-  const position = sub(ship.position, moon.position);
-  const velocity = sub(ship.velocity, moon.velocity);
+  const center = parentState(child, epoch + t);
+  const position = sub(ship.position, center.position);
+  const velocity = sub(ship.velocity, center.velocity);
   return { t, ship, position, velocity, distance: length(position), slope: dot(position, velocity) };
 }
 
 // Fixed-step trajectories can be under thrust. Locate their crossing using
 // the RK4 sampler itself, including a grazing extremum between endpoints.
 export function integratedSoiCrossing(body, start, end, epoch, dt, sample) {
-  const lunar = body === 'moon';
+  body ??= 'earth';
+  const times = childrenOf(body).map(child => integratedBoundary(child, false, start, end, epoch, dt, sample));
+  if (bodies[body].parent) times.push(integratedBoundary(body, true, start, end, epoch, dt, sample));
+  const first = Math.min(...times);
+  return Number.isFinite(first) ? first : null;
+}
+function integratedBoundary(child, leaving, start, end, epoch, dt, sample) {
   function probe(state, t) {
-    const moon = lunar ? null : moonAt(epoch + t);
-    const offset = lunar ? state.position : sub(state.position, moon.position);
-    const velocity = lunar ? state.velocity : sub(state.velocity, moon.velocity);
-    const sign = lunar ? 1 : -1;
-    return { t, clearance: sign * (length(offset) - MOON_SOI), slope: sign * dot(offset, velocity) };
+    const center = leaving ? null : parentState(child, epoch + t);
+    const offset = leaving ? state.position : sub(state.position, center.position);
+    const velocity = leaving ? state.velocity : sub(state.velocity, center.velocity);
+    const sign = leaving ? 1 : -1;
+    return { t, clearance: sign * (length(offset) - bodies[child].soi), slope: sign * dot(offset, velocity) };
   }
   const at = t => probe(sample(t), t);
   let high = probe(end, dt);
   if (high.clearance <= 0) {
-    const startSpeed = length(start.velocity) + MOON_ORBIT_RADIUS * MOON_MEAN_MOTION;
-    if (-high.clearance > (startSpeed + length(end.velocity) + 1) * dt) return null;
-    if (high.slope >= 0 || probe(start, 0).slope <= 0) return null;
+    const startSpeed = length(start.velocity) + (leaving ? 0 : bodies[child].a * 2 * Math.PI / bodies[child].orbitalPeriod);
+    if (-high.clearance > (startSpeed + length(end.velocity) + 1) * dt) return Infinity;
+    if (high.slope >= 0 || probe(start, 0).slope <= 0) return Infinity;
     high = bisect(at, 0, dt, point => point.slope <= 0);
-    if (high.clearance <= 0) return null;
+    if (high.clearance <= 0) return Infinity;
   }
   return bisect(at, 0, high.t, point => point.clearance > 0).t;
 }
@@ -48,18 +56,20 @@ function bisect(sample, low, high, past) {
   return sample(high);
 }
 
-// Away from the Moon, skip intervals using the maximum possible relative
-// speed above Earth's surface. Near the SOI, bracket the distance minimum
+// Skip intervals using the maximum possible relative speed above the primary's
+// surface. Near the SOI, bracket the distance minimum
 // as well as sign changes, so an entire grazing passage can lie inside a step.
-function scan(state, epoch, duration, sampleInterval) {
-  const sample = t => relativePoint(state, epoch, t);
-  const energy2 = dot(state.velocity, state.velocity) - 2 * EARTH_GM / length(state.position);
-  const speedBound = Math.sqrt(Math.max(0, energy2 + 2 * EARTH_GM / EARTH_RADIUS)) + MOON_ORBIT_RADIUS * MOON_MEAN_MOTION;
+function scan(state, epoch, duration, sampleInterval, child = 'moon') {
+  const sample = t => relativePoint(state, epoch, t, child);
+  const primary = bodies[state.dominantBody ?? 'earth'];
+  const satellite = bodies[child];
+  const energy2 = dot(state.velocity, state.velocity) - 2 * primary.mu / length(state.position);
+  const speedBound = Math.sqrt(Math.max(0, energy2 + 2 * primary.mu / primary.radius)) + satellite.a * 2 * Math.PI / satellite.orbitalPeriod;
   let left = sample(0);
   let best = left;
   let entry = null;
   while (left.t < duration) {
-    const safe = Math.max(0, (left.distance - MOON_SOI) / speedBound);
+    const safe = Math.max(0, (left.distance - satellite.soi) / speedBound);
     const span = sampleInterval ?? Math.max(safe, 1800);
     const right = sample(Math.min(duration, left.t + span));
     let minimum = right;
@@ -67,8 +77,8 @@ function scan(state, epoch, duration, sampleInterval) {
       minimum = bisect(sample, left.t, right.t, p => p.slope >= 0);
     }
     if (minimum.distance < best.distance) best = minimum;
-    if (minimum.distance <= MOON_SOI) {
-      entry = bisect(sample, left.t, minimum.t, p => p.distance <= MOON_SOI);
+    if (minimum.distance <= satellite.soi) {
+      entry = bisect(sample, left.t, minimum.t, p => p.distance <= satellite.soi);
       break;
     }
     left = right;
@@ -77,14 +87,20 @@ function scan(state, epoch, duration, sampleInterval) {
 }
 
 export function soiCrossingTime(state, epoch, duration) {
-  if (state.dominantBody === 'moon') return outboundCrossingTime(state, MOON_SOI);
+  const id = state.dominantBody ?? 'earth';
+  let first = bodies[id].parent ? outboundCrossingTime(state, bodies[id].soi) : Infinity;
   const orbit = orbitalElements(state);
-  if (orbit?.apo < inner) return Infinity;
-  return scan(state, epoch, duration).entry?.t ?? Infinity;
+  for (const child of childrenOf(id)) {
+    const { a, soi } = bodies[child];
+    if (orbit?.apo < a - soi || orbit?.peri > a + soi) continue;
+    const entry = scan(state, epoch, Math.min(duration, first), undefined, child).entry;
+    if (entry) first = Math.min(first, entry.t);
+  }
+  return first;
 }
 
 export function predictEncounter(state, epoch) {
-  if (state.dominantBody === 'moon') return null;
+  if ((state.dominantBody ?? 'earth') !== 'earth') return null;
   const orbit = orbitalElements(state);
   if (!orbit) return null;
   const period = orbit.bound ? 2 * Math.PI * Math.sqrt(orbit.a ** 3 / EARTH_GM) : Infinity;

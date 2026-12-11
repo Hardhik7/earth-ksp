@@ -2,7 +2,8 @@ import { attachedParts } from '../rocket/feeds.js';
 import { hullDepth, partMass } from '../rocket/massProperties.js';
 import { dragAcceleration } from './atmosphere.js';
 import { bodyRadius, switchPrimary } from './bodies.js';
-import { ATMOSPHERE_TOP, PHYSICS_STEP } from './constants.js';
+import { bodies } from './solarSystem.js';
+import { PHYSICS_STEP } from './constants.js';
 import { integratedSoiCrossing, soiCrossingTime } from './encounter.js';
 import { groundVelocity, localFrame, surfaceVelocity } from './earthFrame.js';
 import { contactTime, impactPosition } from './events.js';
@@ -12,7 +13,7 @@ import { inboundCrossingTime, propagateKepler } from './kepler.js';
 import { integrate } from './rk4.js';
 import { add, cross, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 
-export const railsBoundary = body => bodyRadius(body) + (body === 'moon' ? 0 : ATMOSPHERE_TOP);
+export const railsBoundary = body => bodyRadius(body) + (bodies[body ?? 'earth'].atmosphere?.top ?? 0);
 
 export function scatterWreck(state) {
   const { dominantBody, attitude, legsDeployed } = state;

@@ -45,7 +45,7 @@ export function flyFrame(sim, axes, warp, backlog, room, elapsed, joining) {
     sim.cancelBurnWarp();
     warp = limit(1);
   }
-  warp = limit(Math.min(warp, sim.warpLimit(axes)));
+  warp = limit(Math.min(warp, sim.warpLimit(axes), sim.maxRailsRate ?? Infinity));
   if (warp > 1 && warp <= RAILS_WARP_THRESHOLD && sim.approachingEvent()) warp = limit(1);
   const deadline = performance.now() + 7;
   let simulated = 0;
@@ -59,7 +59,7 @@ export function flyFrame(sim, axes, warp, backlog, room, elapsed, joining) {
       backlog -= duration / warp;
       if (sim.warpInterrupted || (armed && !sim.burnWarpArmed)) warp = limit(1);
       else if (duration < requested - 1e-8) warp = limit(RAILS_WARP_THRESHOLD);
-      warp = limit(Math.min(warp, sim.warpLimit(axes)));
+      warp = limit(Math.min(warp, sim.warpLimit(axes), sim.maxRailsRate ?? Infinity));
     } else {
       const cost = PHYSICS_STEP / warp;
       if (backlog < cost) break;

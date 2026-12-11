@@ -45,6 +45,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
   const clickables = [
     [pad, () => setStart(false)],
     [orbit, () => setStart(true)],
+    [get('mars-orbit'), () => setStart('mars-orbit')],
     [get('lunar-orbit'), () => setStart('lunar-orbit')],
     ...(rendezvous ? [[rendezvous, () => setStart('rendezvous')]] : []),
     [get('map-focus'), cycleFocus],
@@ -136,6 +137,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
     setAttribute(sas, 'aria-pressed', snapshot.sas);
     setAttribute(pad, 'aria-pressed', !orbitStart);
     setAttribute(orbit, 'aria-pressed', orbitStart === true);
+    setAttribute(get('mars-orbit'), 'aria-pressed', orbitStart === 'mars-orbit');
     setAttribute(get('lunar-orbit'), 'aria-pressed', orbitStart === 'lunar-orbit');
     if (rendezvous) setAttribute(rendezvous, 'aria-pressed', orbitStart === 'rendezvous');
     put(get('soi'), 'SOI: ' + snapshot.dominantBody.toUpperCase());
@@ -153,7 +155,7 @@ export function createHud({ setStart, reset, toggleSas, toggleMap, changeWarp, s
         : mode === 'maneuver' ? !hasManeuver : false;
     }
     const base = getLaunchSite(snapshot.selectedLaunchSiteId);
-    const location = orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
+    const location = orbitStart === 'mars-orbit' ? 'Mars orbit start / 300 km' : orbitStart === 'lunar-orbit' ? 'Lunar orbit start / 100 km'
       : orbitStart === 'rendezvous' ? 'Rendezvous start · 500 km (30 m)'
       : orbitStart ? 'Circular orbit start · 500 km'
       : `Pad ${base.label} · ${base.latitude}° N / ${base.longitude}° E`;
