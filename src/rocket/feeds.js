@@ -20,7 +20,7 @@ export function initFeeds(state) {
   state.deployedShields = bottom?.type === 'shield' ? { [bottom.key]: true } : {};
   state.actionIndex = -1;
   state.emptyStages = state.vehicle[0]?.emptyStages ?? [];
-  for (const p of attachedParts(state)) if (p.capacity) state.propellant[p.key] = p.capacity;
+  for (const p of attachedParts(state)) if (p.capacity || p.monoCapacity) state.propellant[p.key] = p.capacity || p.monoCapacity;
 }
 
 export function syncTotals(state) {

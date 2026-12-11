@@ -1,4 +1,5 @@
 import { createCryoEffect } from './cryoEffect.js';
+import { createRcsEffect } from './rcsEffect.js';
 import { Group } from 'three';
 import { RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from '../physics/constants.js';
 import { partMeshes } from './partMeshes.js';
@@ -86,20 +87,24 @@ export function createRocketView(scene) {
   scene.add(root, smoke.mesh, cryo.group);
   let keys = new Set();
   let vehicle;
-  let rocket;
+  let rocket, rcs;
   let detached = [];
   const attitude = (view, q) => view.quaternion.set(q.x, q.y, q.z, q.w);
 
   const update = (state, sunDirection, cameraPosition, origin = state.position, options = {}, mapActive = false) => {
     if (vehicle !== state.vehicle) {
       if (rocket) disposeRocket(rocket.group);
+      rcs?.dispose();
       vehicle = state.vehicle;
+      rcs = createRcsEffect(vehicle);
+      visual.add(rcs.group);
       rocket = createStackView(vehicle);
       visual.add(rocket.group);
       highlightStack(rocket.group, keys);
     }
     placeRelative(root, state.position, origin);
     attitude(rocket.group, state.attitude);
+    rcs.update(state, mapActive);
     updateVibration(visual, rocket.group.quaternion, state, options);
     rocket.stack(state.activeStage, state.legsDeployed, state.comY);
     rocket.group.visible = !state.crashed;
@@ -128,6 +133,7 @@ export function createRocketView(scene) {
   update.highlight = next => { keys = next; if (rocket) highlightStack(rocket.group, keys); };
   update.dispose = () => {
     if (rocket) disposeRocket(rocket.group);
+    rcs?.dispose();
     detached.forEach(disposeRocket);
     root.removeFromParent();
     cryo.dispose();

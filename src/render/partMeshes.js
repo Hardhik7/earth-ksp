@@ -1,5 +1,6 @@
 ﻿import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, LatheGeometry, Mesh,
   MeshStandardMaterial, Shape, TorusGeometry, Vector2, Vector3 } from 'three';
+import { dockingCollar } from './dockingCollar.js';
 import { rocketFinishes as skin } from './rocketTextures.js';
 
 const paint = (color, metalness=.35) => new MeshStandardMaterial({color,metalness,roughness:.48});
@@ -69,6 +70,16 @@ function radial(n,p,r,h,legs) {
 }
 function body(n,p,r,h) {
   switch(p.type){
+    case 'port': n.add(dockingCollar(r,h)); break;
+    case 'rcs':
+      cyl(n,.88*r,.88*r,h,0,metal);
+      for (let i=0; i<4; i++) {
+        const pod = new Group();
+        pod.rotation.y = i*Math.PI/2;
+        n.add(pod);
+        mesh(pod,new BoxGeometry(.24*r,.9*h,.4*r),dark,.88*r);
+      }
+      break;
     case 'engine': return engine(n,p,r,h);
     case 'tank':
       // Flatten a narrow panel for the raceway inside the catalog envelope.

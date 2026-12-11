@@ -1,7 +1,7 @@
 import { compileCraft } from './assembly.js';
 import { catalog } from './catalog.js';
 
-const order = ['engine', 'tank', 'shield', 'pod', 'chutes', 'nose', 'decoupler'];
+const order = ['engine', 'tank', 'shield', 'pod', 'chutes', 'rcs', 'port', 'nose', 'decoupler'];
 
 // The VAB edits grouped catalog IDs. Assign instance keys before resolving mounts.
 export function assemblyFromStack(stack, legacyThrottleStaging = false) {
@@ -80,7 +80,7 @@ export const presets = [
   preset('Suborbital Hopper', 'Single-stage training flight', [
     engine('trainer', 0, 261), tank('kerolox-small', 'hopper'), { id: 'pod-small' }]),
   preset('LEO Orbiter (~9.7 km/s)', 'Two-stage orbital vehicle', [
-    engine('sea-level', 0, 311), tank('kerolox-large', 'core'), cut(1), ...orbitalUpper(1)]),
+    engine('sea-level', 0, 311), tank('kerolox-large', 'core'), cut(1), ...orbitalUpper(1), { id: 'rcs' }, { id: 'docking-port' }]),
   preset('Heavy Lifter + SRBs', 'Twin solid boosters', [
     engine('sea-level', 0, 311), tank('kerolox-large', 'core'), cut(2), ...orbitalUpper(2), { id: 'fairing' }], [solids('core')]),
   preset('Lunar Mission', 'Earth departure / lunar lander', [

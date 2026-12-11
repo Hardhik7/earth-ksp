@@ -1,6 +1,7 @@
 // Axial segments of one part. Radii are fractions of its catalog radius,
 // length and centre are fractions of its height measured from the lower face.
 const profiles = {
+  port: [[1, 1, 1, 0.5, 'steel']], rcs: [[1, 1, 1, 0.5, 'steel']],
   engine: [[0.92, 0.92, 0.34, 0.83, 'graphite'], [0.38, 0.71, 0.68, 0.34, 'steel'], [0.73, 0.76, 0.085, 0.06, 'graphite']],
   tank: [[1, 1, 1, 0.5, 'ivory'], [1.013, 1.013, 0.07, 0.91, 'stripe'],
     ...[0.07, 0.23, 0.76, 0.97].map(y => [1.007, 1.007, 0.012, y, 'steel'])],

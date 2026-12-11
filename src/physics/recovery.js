@@ -68,7 +68,7 @@ export function updateThermal(state, dt) {
   const radiation = 0.8 * 5.67e-8 * (temp ** 4 - ambient ** 4);
   // Heat capacity scales with the skin mass exposed per unit frontal area.
   const area = Math.PI * (state.vehicle[i].diameter / 2) ** 2;
-  const thermalMass = dryMass(state.vehicle[i], 0) + 0.5 * (state.fuel[i] + state.solids[i]);
+  const thermalMass = dryMass(state.vehicle[i], 0, state.propellant) + 0.5 * (state.fuel[i] + state.solids[i]);
   const capacity = Math.max(35_000, 420 * thermalMass / area);
   state.skinTemperature[i] = Math.max(ambient, temp + (energy - absorbed - radiation * dt) / capacity);
   if (!state.cheats?.unbreakable && state.skinTemperature[i] > 1150) destroyVehicle(state, 'Reentry Burnup');

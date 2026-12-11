@@ -1,5 +1,6 @@
+import { rendezvousCraft } from '../rocket/parts.js';
 import { normalizeVehicle } from '../rocket/legacyVehicle.js';
-import { inertialState, moonAt } from './bodies.js';
+import { moonAt } from './bodies.js';
 import { SOI_WARP_LEAD, soiCrossingTime } from './encounter.js';
 import { advanceDebris, coastDebris, railsBoundary, scatterWreck } from './debris.js';
 import { impactPosition } from './events.js';
@@ -11,22 +12,21 @@ import { poweredSegment, initFeeds, importTotals, syncTotals } from '../rocket/f
 import { fireNext } from '../rocket/staging.js';
 import { editFlightStages } from '../rocket/stagePlan.js';
 import { burnSchedule } from '../rocket/burnTime.js';
-import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
-import { dragAcceleration, dynamicPressure } from './atmosphere.js';
-import { referenceVelocity, steeringRate, thrustAxis, velocityModeOf } from './attitude.js';
-import { MOON_SOI, PHYSICS_STEP, RAILS_WARP_THRESHOLD, SURFACE_GRAVITY } from './constants.js';
-import { groundVelocity, surfaceVelocity } from './earthFrame.js';
-import { gravity } from './gravity.js';
+import { massProperties, supportDepth } from '../rocket/massProperties.js';
+import { steeringRate, thrustAxis } from './attitude.js';
+import { MOON_SOI, PHYSICS_STEP, RAILS_WARP_THRESHOLD } from './constants.js';
+import { groundVelocity } from './earthFrame.js';
 import { propagateKepler } from './kepler.js';
 import { editNode, placeNode } from './maneuver.js';
-import { canopyArea, packStageIndex } from './recovery.js';
-import { altitudeOf, createState, elevation, groundRadius } from './state.js';
+import { createState } from './state.js';
 import { getLaunchSite } from './launchSites.js';
 import { add, dot, length, rotate, rotateLocal, scale, sub, unit, vec } from './vectors.js';
 import { applyRendezvousScenario, createTargetTracker } from './targetTracker.js';
+import { dockingGeometry, dockingStep, followDock, undock } from './docking.js';
+import { flightSnapshot } from './flightSnapshot.js';
 const clamp01 = n => Math.max(0, Math.min(1, n));
 export function createSimulation(orbit = false, vehicle, launchSiteId) {
-  const sim = simulateFlight(createState(orbit, vehicle, launchSiteId));
+  const sim = simulateFlight(createState(orbit, vehicle ?? (orbit === 'rendezvous' ? rendezvousCraft : undefined), launchSiteId));
   if (orbit === 'rendezvous') sim.setupRendezvous();
   return sim;
 }
@@ -64,7 +64,11 @@ export function simulateFlight(initialState) {
   }
   function applyCommands(commands) {
     if (state.crashed) return;
+    if (commands.toggleRcs) { state.rcs = !state.rcs; state.rcsFiring = null; }
+    if (commands.toggleFine) state.fine = !state.fine;
+    if (commands.undock) undock(state);
     if (commands.stageLocked !== undefined) state.stageLocked = Boolean(commands.stageLocked);
+    if (state.docked) return;
     if (commands.editStage) editFlightStages(state, commands.editStage);
     const stage = commands.stage && !state.stageLocked;
     if (commands.toggleLegs && state.vehicle.some((stage, i) => i >= state.activeStage && stage.legs)) {
@@ -125,8 +129,21 @@ export function simulateFlight(initialState) {
         remaining -= slice;
         continue;
       }
+      if (!state.docked && !state.cheats?.freezePhysics) dockingStep(state, slice);
+      if (state.docked) {
+        if (!state.cheats?.freezePhysics) {
+          for (const piece of state.debris) advanceDebris(piece, slice, state.time, state.vehicle, state.selectedLaunchSiteId);
+          state.time += slice;
+        }
+        targets.update();
+        followDock(state);
+        targets.update();
+        remaining -= slice;
+        continue;
+      }
       state.throttle = clamp01(commands.throttle ?? state.throttle + (commands.throttleAxis ?? 0) * 0.52 * slice);
       if (state.cheats?.freezePhysics) {
+        state.rcsFiring = null;
         state.angularVelocity = steeringRate(state, commands, slice);
         state.attitude = rotateLocal(state.attitude, state.angularVelocity, slice);
       } else {
@@ -145,6 +162,7 @@ export function simulateFlight(initialState) {
     }
   }
   function warpLimit(input = {}) {
+    if (state.docked || (state.rcs && (input.translation || state.rcsFiring)) || dockingGeometry(state)?.distance < 150) return RAILS_WARP_THRESHOLD;
     if (state.crashed || state.cheats?.freezePhysics || (state.cheats?.gravityMultiplier ?? 1) !== 1) {
       return RAILS_WARP_THRESHOLD;
     }
@@ -215,66 +233,7 @@ export function simulateFlight(initialState) {
   }
   function snapshot() {
     targets.update();
-    const i = state.activeStage;
-    const fuel = state.fuel[i];
-    const stage = state.vehicle[i];
-    const axis = rotate(thrustAxis, state.attitude);
-    const relative = { position: { ...state.position }, velocity: { ...state.velocity }, dominantBody: state.dominantBody };
-    const asl = altitudeOf(state.position, state.dominantBody);
-    const radarAltitude = length(state.position) - groundRadius(state.position, state.time, state.dominantBody, state.selectedLaunchSiteId)
-      - supportDepth(state);
-    const speed = length(state.velocity);
-    const solidFuel = state.solids[i];
-    const maxThrust = state.crashed ? 0 : poweredSegment(state, 1, Infinity, true).thrust;
-    const { liquidThrust, solidThrust, engines } = poweredSegment(state, state.throttle);
-    const totalThrust = state.crashed ? 0 : liquidThrust + solidThrust;
-    const totalMass = state.wetMass;
-    const capacity = stage.tank.capacity + (stage.booster?.capacity ?? 0);
-    const gravMult = state.cheats?.gravityMultiplier ?? 1;
-    let gForce = 0;
-    if (state.landed && !state.crashed) {
-      const radial = unit(state.position);
-      const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
-      gForce = dot(radial, axis) * support / SURFACE_GRAVITY;
-    } else if (!state.crashed && totalMass > 0) {
-      const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
-      const drag = dragAcceleration(state, dragDiameter(state), totalMass, canopyArea(packStage, state.chute, state.chute.inflation));
-      gForce = dot(add(drag, scale(axis, totalThrust / totalMass)), axis) / SURFACE_GRAVITY;
-    }
-    return {
-      ...state,
-      engines: state.crashed ? [] : engines,
-      propellant: { ...state.propellant }, ignited: { ...state.ignited },
-      mission: { ...state.mission },
-      chute: { ...state.chute },
-      skinTemperature: [...state.skinTemperature],
-      ablator: [...state.ablator],
-      burn: burnSchedule(state),
-      ...inertialState(state, state.time),
-      relative,
-      attitude: { ...state.attitude },
-      angularVelocity: { ...state.angularVelocity },
-      fuel: [...state.fuel],
-      solids: [...state.solids],
-      liquidThrust: state.crashed ? 0 : liquidThrust,
-      solidThrust: state.crashed ? 0 : solidThrust,
-      debris: state.debris.map(item => ({
-        ...item, ...inertialState(item, state.time), attitude: { ...item.attitude },
-      })),
-      telemetry: {
-        // The landing altimeter measures hull clearance. Orbital altitude uses the inertial CoM.
-        altitude: asl < 10_000 ? radarAltitude : asl, radarAltitude,
-        surfaceSpeed: length(surfaceVelocity(state)),
-        orbitalSpeed: speed,
-        velocityMode: velocityModeOf(state),
-        referenceVelocity: referenceVelocity(state),
-        fuelRatio: capacity ? (fuel + solidFuel) / capacity : 0,
-        peakTwr: gravMult > 0 ? maxThrust / (totalMass * length(gravity(state.position, state.dominantBody, gravMult))) : 0,
-        pitch: elevation(state.position, axis),
-        dynamicPressure: dynamicPressure(state),
-        gForce,
-      },
-    };
+    return flightSnapshot(state);
   }
   function mutateState(fn) {
     rails = null;
@@ -285,6 +244,7 @@ export function simulateFlight(initialState) {
     if (state.fuel.some((v, i) => v !== fuel[i]) || state.solids.some((v, i) => v !== solids[i])) importTotals(state);
     syncTotals(state);
     Object.assign(state, massProperties(state));
+    if (state.docked) { targets.update(); followDock(state); targets.update(); }
   }
 
   return { targets, applyCommands, step, advanceRails, warpLimit, approachingEvent, snapshot, armBurnWarp, mutateState,

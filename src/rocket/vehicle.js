@@ -4,10 +4,11 @@ import { stages } from './parts.js';
 import { burnBudget, budgetState } from './budget.js';
 import { poweredSegment } from './feeds.js';
 
-// Non-propellant mass includes the remaining ablative liner (full for assembly estimates).
-export function dryMass(stage, ablator = stage.shield?.ablator ?? 0) {
+// Main-engine burnout mass includes the liner and the independent RCS reserve.
+export function dryMass(stage, ablator = stage.shield?.ablator ?? 0, propellant) {
   const parts = stage.nodes ?? stage.parts;
-  if (parts) return parts.reduce((mass, part) => mass + part.dryMass, ablator);
+  if (parts) return parts.reduce((mass, part) => mass + part.dryMass
+    + (part.monoCapacity ? propellant?.[part.key] ?? part.monoCapacity : 0), ablator);
   const { engine, tank, structure, decoupler } = stage;
   return engine.dryMass + tank.dryMass + structure.dryMass + (decoupler?.dryMass ?? 0);
 }

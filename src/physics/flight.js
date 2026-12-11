@@ -1,3 +1,4 @@
+import { rcsSegment } from './rcs.js';
 import { poweredSegment } from '../rocket/feeds.js';
 import { dragDiameter, massProperties, supportDepth } from '../rocket/massProperties.js';
 import { igniteOnThrottle } from '../rocket/staging.js';
@@ -34,7 +35,7 @@ export function advanceFlight(state, dt, commands = {}) {
   const gravMult = cheats.gravityMultiplier ?? 1;
   const siteId = state.selectedLaunchSiteId;
   igniteOnThrottle(state);
-  function split(duration, segment, epoch) {
+  function split(duration, segment, epoch, jets) {
     updateChute(state, 0);
     const packStage = state.chute.phase === 'packed' ? null : state.vehicle[packStageIndex(state)];
     const chuteArea = offset => canopyArea(packStage, state.chute, inflationAfter(state.chute, offset));
@@ -49,10 +50,11 @@ export function advanceFlight(state, dt, commands = {}) {
       const drag = dragAcceleration({ ...point, dominantBody: state.dominantBody }, diameter, mass, chuteArea(offset));
       const acceleration = add(gravity(point.position, state.dominantBody, gravMult), drag);
       const attitude = attitudeAt(offset);
+      const force = jets ? add(scale(thrustAxis, segment.thrust), jets.force) : scale(thrustAxis, segment.thrust);
       return {
         position: point.velocity,
-        velocity: add(acceleration, scale(rotate(thrustAxis, attitude), segment.thrust / mass)),
-        fuel: infiniteFuel ? 0 : -segment.flow,
+        velocity: add(acceleration, scale(rotate(force, attitude), 1 / mass)),
+        fuel: infiniteFuel ? 0 : -(segment.flow + (jets?.flow ?? 0)),
       };
     });
     let end = sample(duration);
@@ -71,7 +73,7 @@ export function advanceFlight(state, dt, commands = {}) {
       const midpoint = attitudeAt(flown / 2);
       state.maneuver = recordImpulse(state.maneuver, segment, rotate(thrustAxis, midpoint), start.fuel, flown);
     }
-    if (!infiniteFuel) segment.consume(flown);
+    if (!infiniteFuel) { segment.consume(flown); jets?.consume(flown); }
     state.position = final.position;
     state.velocity = final.velocity;
     state.attitude = finalAttitude;
@@ -106,12 +108,16 @@ export function advanceFlight(state, dt, commands = {}) {
   let elapsed = 0;
   while (elapsed < dt && !state.crashed) {
     const segment = poweredSegment(state, state.throttle, dt - elapsed, false, infiniteFuel);
-    const { duration, thrust } = segment;
+    const jets = rcsSegment(state, commands.translation, infiniteFuel);
+    const duration = Math.min(segment.duration, jets?.duration ?? Infinity);
+    state.rcsFiring = jets?.input ?? null;
+    const thrust = segment.thrust;
     if (state.landed) {
       const axis = rotate(thrustAxis, state.attitude);
       const radial = unit(state.position);
       const support = length(gravity(state.position, state.dominantBody, gravMult)) + dot(groundVelocity(state.velocity, state.dominantBody), radial);
-      if (thrust * dot(axis, radial) > state.wetMass * support) {
+      const lift = jets ? dot(rotate(jets.force, state.attitude), radial) : 0;
+      if (thrust * dot(axis, radial) + lift > state.wetMass * support) {
         state.landed = false;
         state.lunarTouchdown = false;
         state.mission.result = null;
@@ -122,12 +128,12 @@ export function advanceFlight(state, dt, commands = {}) {
         state.angularVelocity = steeringRate(state, commands, duration, segment.engines);
         state.attitude = rotateLocal(state.attitude, state.angularVelocity, duration);
       } else state.angularVelocity = scale(state.angularVelocity, 0);
-      if (!infiniteFuel) segment.consume(duration);
+      if (!infiniteFuel) { segment.consume(duration); jets?.consume(duration); }
       Object.assign(state, massProperties(state));
       state.position = impactPosition(state.position, state.time + elapsed, state.dominantBody, supportDepth(state), siteId);
       followGround(state, duration);
     } else {
-      elapsed += split(duration, segment, state.time + elapsed);
+      elapsed += split(duration, segment, state.time + elapsed, jets);
       continue;
     }
     elapsed += duration;

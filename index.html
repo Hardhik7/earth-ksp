@@ -94,12 +94,15 @@
               <span><kbd>Space</kbd> Stage</span>
               <span><kbd>,</kbd><kbd>.</kbd> Warp</span>
               <span><kbd>T</kbd> SAS &middot; <kbd>P</kbd> Chute</span>
-              <span><kbd>M</kbd> Map &middot; <kbd>R</kbd> Reset</span>
+              <span><kbd>M</kbd> Map &middot; <kbd>Shift+R</kbd> Reset</span>
               <span><kbd>V</kbd> Camera &middot; <kbd>Tab</kbd> Focus</span>
               <span><kbd>G</kbd> DEV</span>
               <span><kbd>Alt L</kbd> Stage lock</span>
               <span><kbd>F8</kbd> Free-Cam</span>
               <span><kbd>F2</kbd> Hide HUD</span>
+              <span><kbd>R</kbd> RCS · <kbd>CapsLock</kbd> Fine</span>
+              <span><kbd>H/N</kbd> Forward / back</span><span><kbd>I/K</kbd> Down / up</span>
+              <span><kbd>J/L</kbd> Left / right</span>
             </div>
             <button type="button" id="chute-control" title="For capsule recovery, stage away the service section after your deorbit burn, hold Retrograde, and arm the pack.">Arm chutes <kbd>P</kbd></button>
             <button id="leg-control" type="button" hidden>Deploy legs</button>
@@ -122,7 +125,7 @@
           </section>
           <aside class="bindings panel" aria-label="Flight controls bar">
             <button id="controls-toggle" class="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-drawer">? Controls</button>
-            <button id="reset" class="reset" type="button">Reset <kbd>R</kbd></button>
+            <button id="reset" class="reset" type="button">Reset <kbd>Shift+R</kbd></button>
           </aside>
         </div>
       </section>
@@ -196,6 +199,7 @@
               <span id="sas-active-mode" class="sas-mode-badge">◎ STB</span>
               <kbd>T</kbd>
             </button>
+            <button id="rcs" type="button" aria-pressed="false" title="Translation thrusters (R)">RCS</button>
             <button id="sas-expand" class="sas-expand" type="button" aria-expanded="false" aria-controls="sas-grid" title="Toggle SAS direction grid">▴</button>
           </div>
         </div>

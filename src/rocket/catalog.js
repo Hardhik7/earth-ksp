@@ -1,4 +1,6 @@
 ﻿export const catalog = Object.fromEntries([
+  { id: 'docking-port', type: 'port', name: 'Docking Port', dryMass: 12, diameter: 1.5, height: 0.22 },
+  { id: 'rcs', type: 'rcs', name: 'RCS Thruster / Monopropellant', dryMass: 16, monoCapacity: 48, rcsThrust: 1200, diameter: 1.65, height: 0.32 },
   { id: 'pod-small', type: 'pod', name: 'Small Capsule', dryMass: 850, diameter: 2.5, height: 2.6 },
   { id: 'pod-heavy', type: 'pod', name: 'Heavy Capsule', dryMass: 3_600, diameter: 4, height: 3.7 },
   { id: 'orbital-pod', type: 'pod', name: 'Orbital Capsule', dryMass: 3030, diameter: 4, height: 3.7 },
@@ -30,7 +32,7 @@ export const partGroups = [
     'methalox-small', 'methalox-medium', 'methalox-large']],
   ['Engines', ['sea-level', 'booster-cluster', 'vacuum', 'trainer', 'lander-engine']],
   ['Boosters & Radial', ['radial_decoupler', 'srb']],
-  ['Structural', ['decoupler', 'fairing']],
+  ['Structural', ['decoupler', 'fairing', 'rcs', 'docking-port']],
   ['Aero & Recovery', ['shield', 'chutes', 'fin', 'legs']],
 ];
 

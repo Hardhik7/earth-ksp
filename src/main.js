@@ -12,6 +12,7 @@ import { createHangar } from './render/hangar.js';
 import { createBuilder } from './ui/builder.js';
 import { createStagingStack } from './ui/stagingStack.js';
 import { mapFrame } from './render/trajectory.js';
+import { createDockingUi } from './ui/dockingUi.js';
 import { createControls } from './ui/controls.js';
 import { createHud, setFlightHudHidden } from './ui/hud.js';
 import { bindLaunchSiteSelectors } from './ui/launchSiteSelector.js';
@@ -98,7 +99,7 @@ function start() {
     orbitStart = nextOrbit;
     // The shortcut loads the equipped lander on its own, ready for a descent burn.
     const stack = nextOrbit === 'lunar-orbit' ? compileStack([presets.at(-1).stack.at(-1)], { legacyThrottleStaging: false }) : vehicle;
-    simulation = createSimulation(orbitStart, stack, launchSites.value);
+    simulation = createSimulation(orbitStart, nextOrbit === 'rendezvous' && !multiplayer.targetId ? undefined : stack, launchSites.value);
     simulation.targets.trackPeers(multiplayer.sampleTarget);
     simulation.mutateState(state => {
       state.cheats = { ...cheats };
@@ -158,6 +159,7 @@ function start() {
     },
   };
   const controls = createControls(actions);
+  const dockingHud = createDockingUi(controls, command, actions, media);
   const mobileHud = createMobileControls(media, controls, actions);
   const { toggleSas, setSas, setVelocityMode } = controls;
   const hud = createHud({ setStart, ...actions, toggleSas, setSas, setVelocityMode });
@@ -267,6 +269,7 @@ function start() {
     const stationLabel = snapshot.station ? 'Clear Station' : 'Spawn Target Station';
     if (stationButton.textContent !== stationLabel) stationButton.textContent = stationLabel;
     mobileHud(snapshot, now);
+    dockingHud(snapshot);
     const map = mapFrame(snapshot, mapView, focuses[focusIndex]);
     const paused = document.hidden || !vab.hidden;
     audio.update(snapshot, { warp, inBuilder: !vab.hidden });

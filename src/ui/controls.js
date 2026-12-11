@@ -1,4 +1,6 @@
+const translationKeys = ['KeyH', 'KeyN', 'KeyI', 'KeyK', 'KeyJ', 'KeyL'];
 const capturedKeys = new Set([
+  ...translationKeys, 'CapsLock',
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'KeyZ', 'KeyX', 'KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'KeyT',
   'KeyP', 'KeyG', 'KeyV', 'Tab', 'KeyM', 'KeyR', 'Comma', 'Period', 'F2', 'F8',
@@ -10,7 +12,7 @@ const freeCamHijacked = new Set([
 const vehicleKeys = new Set([...freeCamHijacked, 'KeyZ', 'KeyX', 'KeyT', 'KeyP']);
 
 export function createControls(actions) {
-  const pressed = new Set();
+  const pressed = new Set(), touch = new Set();
   let commands = {};
   let touchPitch = 0, touchYaw = 0;
   function requestStage() {
@@ -70,14 +72,19 @@ export function createControls(actions) {
     if (event.code === 'KeyP') commands.armChutes = true;
     if (event.code === 'KeyM') actions.toggleMap();
     if (event.code === 'KeyV') actions.cycleCameraMode?.();
-    if (event.code === 'KeyR') actions.reset();
+    if (event.code === 'KeyR') {
+      if (event.shiftKey) actions.reset();
+      else commands.toggleRcs = !commands.toggleRcs;
+    }
+    if (event.code === 'CapsLock') commands.toggleFine = !commands.toggleFine;
     if (event.code === 'Comma') actions.changeWarp(-1);
     if (event.code === 'Period') actions.changeWarp(1);
   });
   window.addEventListener('keyup', event => pressed.delete(event.code));
-  window.addEventListener('blur', () => pressed.clear());
+  window.addEventListener('blur', () => { pressed.clear(); touch.clear(); });
 
-  const axis = (positive, negative) => Number(pressed.has(positive)) - Number(pressed.has(negative));
+  const down = key => pressed.has(key) || touch.has(key);
+  const axis = (positive, negative) => Number(down(positive)) - Number(down(negative));
   function read() {
     if (actions.isVehicleLost?.()) {
       pressed.clear();
@@ -91,6 +98,8 @@ export function createControls(actions) {
       yaw: axis('KeyA', 'KeyD') || touchYaw,
       roll: axis('KeyQ', 'KeyE'),
     };
+    const x = axis('KeyL', 'KeyJ'), y = axis('KeyH', 'KeyN'), z = axis('KeyK', 'KeyI');
+    if (x || y || z) axes.translation = { x, y, z };
     if (actions.isStageLocked?.()) delete commands.stage;
     const input = { axes, commands };
     commands = {};
@@ -98,7 +107,8 @@ export function createControls(actions) {
   }
   return {
     read,
-    reset() { pressed.clear(); touchPitch = touchYaw = 0; commands = {}; },
+    setTouchTranslation(key, held) { if (held) touch.add(key); else touch.delete(key); },
+    reset() { touch.clear(); pressed.clear(); touchPitch = touchYaw = 0; commands = {}; },
     setTouchAxes(pitch, yaw) { touchPitch = pitch; touchYaw = yaw; },
     setThrottle(value) { if (Number.isFinite(value)) commands.throttle = Math.max(0, Math.min(1, value)); },
     requestStage,

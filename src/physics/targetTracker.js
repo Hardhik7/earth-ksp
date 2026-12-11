@@ -1,11 +1,15 @@
 import { EARTH_GM, EARTH_RADIUS, MOON_MEAN_MOTION, MOON_ORBIT_RADIUS } from './constants.js';
 import { length, scale, sub, unit, vec } from './vectors.js';
 
+import { craftPort, STATION_FACE_Y } from './docking.js';
+
 const radius = EARTH_RADIUS + 500_000;
 const motion = Math.sqrt(EARTH_GM / radius ** 3);
 const RENDEZVOUS_OFFSET_METERS = 30;
 
 export function applyRendezvousScenario(state, targets, peer = null) {
+  state.docked = false;
+  state.cooldownUntil = 0;
   state.landed = false;
   state.crashed = false;
   state.throttle = 0;
@@ -22,9 +26,10 @@ export function applyRendezvousScenario(state, targets, peer = null) {
   } else {
     state.dominantBody = 'earth';
     targets.setStation(true);
-    const angle = motion * state.time + 0.01 - RENDEZVOUS_OFFSET_METERS / radius;
-    state.position = vec(radius * Math.cos(angle), 0, -radius * Math.sin(angle));
-    state.velocity = vec(motion * state.position.z, 0, -motion * state.position.x);
+    const arm = craftPort(state)?.arm.y ?? 0;
+    state.position = { ...state.station.position, y: STATION_FACE_Y + arm + RENDEZVOUS_OFFSET_METERS };
+    state.velocity = { ...state.station.velocity };
+    state.attitude = { x: 1, y: 0, z: 0, w: 0 };
   }
   targets.update();
 }
@@ -44,6 +49,7 @@ export function createTargetTracker(state) {
       station.velocity.z = -motion * station.position.x;
     }
     state.station = spawned ? station : null;
+    if (!spawned) state.docked = false;
     const target = samplePeer?.(state.time, estimate) ?? state.station;
     state.target = target;
     state.targetRelative = target ? relative : null;

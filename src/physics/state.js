@@ -47,7 +47,7 @@ export function createState(orbit = false, vehicle = stages, launchSiteId) {
     mission: { maxAltitude: altitude, orbitAchieved: Boolean(orbit), peakG: 0, peakHeating: 0, result: null },
     solidLit: false,
     activeStage: 0,
-    throttle: 0,
+    throttle: 0, rcs: false, fine: false, docked: false, cooldownUntil: 0, rcsFiring: null,
     sas: true,
     sasMode: 'stability',
     velocityMode: 'auto',

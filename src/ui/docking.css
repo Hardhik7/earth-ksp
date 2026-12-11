@@ -1,0 +1,28 @@
+#rcs, .dock-panel button, .dock-pad button {
+  border: 1px solid var(--line); border-radius: 4px; background: #132932; padding: 4px 6px;
+}
+#rcs[aria-pressed=true], .dock-panel button[aria-pressed=true], .dock-pad button:active {
+  background: #214739; color: #acf5cf; border-color: #70c5a5;
+}
+.dock-panel { padding: 6px; pointer-events: auto; font-size: 10px; }
+.dock-panel header { display: flex; align-items: center; justify-content: space-between; font-weight: 650; }
+.dock-panel b { color: #a1f7bd; font-size: 8px; }
+.dock-data { display: flex; gap: 5px; align-items: center; margin: 5px 0; }
+.dock-panel dl { flex: 1; margin: 0; font-size: 9px; font-variant-numeric: tabular-nums; }
+.dock-panel dl div { display: flex; justify-content: space-between; gap: 2px; }
+.dock-panel dd { margin: 0; }
+.dock-cross {
+  position: relative; width: clamp(28px, 3vw, 44px); aspect-ratio: 1; border: 1px solid #688382;
+  border-radius: 50%; background: linear-gradient(90deg, transparent 49%, #749693 50%, transparent 52%),
+    linear-gradient(transparent 49%, #749693 50%, transparent 52%), #0b1d27;
+}
+.dock-cross i { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #a4f2d7; transform: translate(-50%, -50%); }
+.dock-panel footer { display: flex; justify-content: space-between; }
+.dock-pad {
+  position: absolute; top: calc(var(--top) + 68px); left: calc(var(--left) + 44px);
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 4px;
+  pointer-events: auto; touch-action: none; user-select: none;
+}
+.dock-pad button { font-size: 10px; min-width: 36px; min-height: 28px; }
+.dock-pad[hidden], .dock-panel[hidden], .telemetry-open .dock-pad, .drawer-open .dock-pad { display: none; }
+.flight-sidebar:has(.dock-panel:not([hidden])) { pointer-events: auto; }

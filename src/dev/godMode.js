@@ -212,6 +212,7 @@ export function buildCameraTeleport(freeCamPos, time = 0) {
 
 /** Apply a teleport state patch to an active simulation state. */
 export function applyTeleport(state, patch) {
+  Object.assign(state, { docked: false, cooldownUntil: 0, rcsFiring: null });
   state.dominantBody = patch.dominantBody;
   if (patch.selectedLaunchSiteId) state.selectedLaunchSiteId = patch.selectedLaunchSiteId;
   state.position = { ...patch.position };
