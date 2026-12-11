@@ -10,6 +10,8 @@ import { createSimulation } from '../src/physics/simulation.js';
 import { add, dot, length, scale, sub, unit, vec } from '../src/physics/vectors.js';
 import { WARP_RATES } from '../src/net/hardcore.js';
 import { createPlanets } from '../src/render/planets.js';
+import { createSaturnVisual } from '../src/render/saturnVisual.js';
+import { createMapRing, createSaturnRings } from '../src/render/planetRings.js';
 import { presets } from '../src/render/graphicsSettings.js';
 import { createCamera } from '../src/render/camera.js';
 import { giantTexture } from '../src/render/gasGiants.js';
@@ -227,6 +229,53 @@ test('Saturn, launchpad and Mars release all detached Three.js resources on each
       const { textures, geometries } = renderer.info.memory;
       assert.equal(geometries, [...attached].filter(r => r.isBufferGeometry).length);
       assert.equal(textures, scenario === false ? 6 : ring || (scenario === 'mars-orbit' && !quality.simplePlanetMaterial) ? 2 : 1);
+    }
+  }
+});
+
+test('createSaturnVisual and createSaturnRings mount in Node, tilt sunlight, and dispose cleanly across switches', () => {
+  const visual = createSaturnVisual(bodies.saturn.radius);
+  const rings = createSaturnRings(bodies.saturn.radius);
+  const mapRing = createMapRing(bodies.saturn.radius);
+  assert.ok(visual.albedo?.isTexture && visual.atmosphere?.isMesh && mapRing?.isMesh);
+  const sun = new Vector3(0.8, 0.4, -0.4).normalize();
+  visual.update(vec(1e8, 3e7, 0), sun, presets.default);
+  rings.update(vec(1e8, 3e7, 0), sun, presets['very-low']);
+  assert.ok(Math.abs(visual.material.uniforms.sunlight.value.y) > 0.1);
+  assert.equal(rings.mesh.material.uniforms.uDetailLevel.value, 0);
+  visual.dispose();
+  rings.dispose();
+  mapRing.geometry.dispose();
+  mapRing.material.dispose();
+
+  const scene = new Scene(), probe = createMemoryProbe();
+  const planets = createPlanets(scene);
+  const live = new Set(), counts = new Map();
+  for (let i = 0; i < 4; i++) {
+    for (const scenario of ['saturn-orbit', false]) {
+      const s = createSimulation(scenario).snapshot();
+      const quality = i % 2 ? presets['very-low'] : presets.default;
+      planets(s, s.position, s.position, false, quality);
+      const attached = new Set();
+      scene.traverse(({ geometry, material }) => {
+        for (const r of [geometry, material, material?.map,
+          ...Object.values(material?.uniforms ?? {}).map(u => u.value).filter(v => v?.isTexture)]) {
+          if (r) {
+            attached.add(r);
+            if (!live.has(r)) { probe.register(r); live.add(r); r.addEventListener('dispose', () => live.delete(r)); }
+          }
+        }
+      });
+      assert.deepEqual(live, attached);
+      const key = `${quality.label}:${scenario}`;
+      if (counts.has(key)) assert.equal(live.size, counts.get(key));
+      counts.set(key, live.size);
+      if (scenario === 'saturn-orbit') {
+        const ring = scene.getObjectByName('Saturn rings');
+        assert.ok(Math.abs(ring.material.uniforms.sunlight.value.y) > 0.1);
+      } else {
+        assert.equal(probe.info.memory.textures, 0);
+      }
     }
   }
 });
