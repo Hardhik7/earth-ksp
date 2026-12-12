@@ -76,14 +76,22 @@
   width:34px; height:clamp(105px,40dvh,175px) }
 .mf-throttle input { writing-mode:vertical-lr; direction:rtl; width:28px; flex:1; min-height:0; accent-color:var(--amber); touch-action:none }
 .mf-shell .mf-throttle button { font-size:9px; color:var(--amber); width:100% }
-.mf-pilot { left:calc(var(--left) + 41px); bottom:var(--bottom); display:grid; justify-items:center; gap:3px }
+.mf-pilot { left:calc(var(--left) + 41px); bottom:var(--bottom); display:grid; justify-items:start; gap:4px; pointer-events:none }
 .mf-roll { display:flex; gap:4px }
-.mf-shell .mf-roll button { border:var(--rim); border-radius:6px; background:var(--glass); min-width:31px; touch-action:none }
-.mf-stick { width:clamp(58px,17dvh,78px); aspect-ratio:1; border-radius:50%; border:1px solid #92b8c483;
-  display:grid; place-items:center; background:radial-gradient(circle,#43647073,#1125328c); touch-action:none; user-select:none }
-.mf-stick i { width:32%; aspect-ratio:1; border-radius:50%; background:#98bac5aa; border:1px solid #c0dfe197;
-  transform:translate(var(--x,0),var(--y,0)); pointer-events:none }
-.mf-pilot small { position:absolute; bottom:4px; font-size:8px; color:var(--ice); pointer-events:none }
+.mf-shell .mf-roll button { border:var(--rim); border-radius:6px; background:var(--glass); min-width:31px; touch-action:none; pointer-events:auto }
+.mf-rcs { display:flex; align-items:center; gap:6px; padding:5px; border:var(--rim); border-radius:10px;
+  background:var(--glass); box-shadow:0 2px 7px #03091142; pointer-events:none }
+.mf-cross { display:grid; grid-template-columns:repeat(3,42px); grid-template-rows:repeat(3,42px); gap:3px; place-items:center }
+.mf-up { grid-column:2; grid-row:1 }
+.mf-left { grid-column:1; grid-row:2 }
+.mf-cross small { grid-column:2; grid-row:2; font-size:9px; letter-spacing:.08em; color:var(--ice); pointer-events:none }
+.mf-right { grid-column:3; grid-row:2 }
+.mf-down { grid-column:2; grid-row:3 }
+.mf-fore { display:grid; gap:4px }
+.mf-shell .mf-rcs button { width:42px; height:42px; min-width:42px; min-height:42px; padding:0;
+  border:var(--rim); border-radius:8px; background:#16303fcc; font-size:10px; font-weight:700;
+  letter-spacing:.04em; touch-action:none; user-select:none; pointer-events:auto }
+.mf-shell .mf-rcs button.active { color:var(--ice); background:#68b2c138; border-color:var(--ice) }
 .mf-shell .mf-stage { right:var(--right); bottom:var(--bottom); width:50px; height:46px; padding:2px;
   color:var(--amber); border-color:#b08d59; letter-spacing:.09em; font:700 9px system-ui }
 .mf-stage b { display:block; font-size:14px }
