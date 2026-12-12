@@ -205,7 +205,7 @@ function start() {
     setHudHidden(false);
     renderer ??= createRenderer(viewport, epoch => {
       if (mapView) command({ nodeEpoch: epoch });
-    }, actions.inBuilder, flagStore);
+    }, actions.inBuilder, flagStore, { ...phoneHud.navSphere, aim: navTarget => command({ navTarget }) });
     if (nextOrbit !== undefined) startVehicle(nextOrbit);
     previous = null;
     flight.focus({ preventScroll: true });

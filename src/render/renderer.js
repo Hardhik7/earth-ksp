@@ -1,3 +1,4 @@
+import { createNavSphere } from './navSphere.js';
 import { createEvaView } from './evaView.js';
 import { createFrameGate } from './frameGate.js';
 import { createEarthSystem } from './scene.js';
@@ -76,7 +77,7 @@ export function computeVeryLowSkyColor(dominantBody, altitude, sunDot, mapActive
   return outColor.setRGB(cfg.r * factor, cfg.g * factor, cfg.b * factor);
 }
 
-export function createRenderer(container, placeNode, isBlocked = () => false, flagStore) {
+export function createRenderer(container, placeNode, isBlocked = () => false, flagStore, navControls) {
   const renderer = new WebGLRenderer(getRendererOptions(graphics.quality));
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'Interactive 3D flight view');
@@ -91,7 +92,8 @@ export function createRenderer(container, placeNode, isBlocked = () => false, fl
   const ambient = new AmbientLight(0xb8d7ff, 1.0);
   scene.add(ambient, sun);
   const freeCam = createFreeCamera(canvas, isBlocked);
-  const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive());
+  let sphere;
+  const { camera, update, reset, cycleMode } = createCamera(canvas, () => freeCam.isActive() || sphere?.dragging);
   let quality = graphics.quality;
   scene.background = new Color();
   const system = createEarthSystem(scene, () => createEarth(scene, sun.position, quality),
@@ -222,6 +224,11 @@ export function createRenderer(container, placeNode, isBlocked = () => false, fl
     const markerScale = 2 * Math.tan(camera.fov * Math.PI / 360) * 34 / (container.clientHeight || 1);
     trajectory.draw(map, snapshot, markerScale, origin);
     camera.updateMatrixWorld();
+    if (navControls?.mobile()) {
+      sphere ??= createNavSphere(scene, camera, canvas, navControls.aim, navControls.readout);
+      sphere.update(snapshot, { mobile: true, map: mapActive, hidden: options.hudHidden || navControls.hidden(),
+        builder: isBlocked(), freeCamera: freeCam.isActive(), height });
+    } else if (sphere) { sphere.dispose(); sphere = null; }
     evaView?.(snapshot, origin, delta, quality, options.hudHidden || mapActive);
     launchpads(mapActive, options.hudHidden, snapshot, cameraPosition, origin);
     remotes(options.peers ?? noPeers, snapshot, origin, map.active, project, options.hudHidden);
@@ -265,7 +272,7 @@ export function createRenderer(container, placeNode, isBlocked = () => false, fl
     draw,
     project,
     getCameraBasis,
-    clearPeers: () => remotes(noPeers),
+    clearPeers: () => { remotes(noPeers); sphere?.dispose(); sphere = null; },
     highlight: rocket.highlight,
     resetCamera: (orbit, height, aim = null) => {
       freeCam.exit();

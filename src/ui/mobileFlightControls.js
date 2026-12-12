@@ -13,7 +13,7 @@ export const controlMarkup = `
     <input type="range" min="0" max="100" value="0" aria-label="Flight throttle">
     <button data-cap="0">CUT</button></div>
   <div class="mf mf-pilot"><div class="mf-roll"><button data-side="1">Q</button><button data-side="-1">E</button></div>
-    <div class="mf-stick" role="group" aria-label="Flight joystick"><i></i></div><small hidden>RCS</small></div>
+    <div class="mf-stick" hidden role="group" aria-label="Docking translation"><i></i></div><small hidden>RCS</small></div>
   <button class="mf mf-stage">STAGE <b></b></button>`;
 
 export function bindFlightControls(root, controls, media, actions = {}) {
@@ -88,6 +88,7 @@ export function bindFlightControls(root, controls, media, actions = {}) {
       blocked = Boolean(s.eva || s.crashed);
       if (nextDock !== docking || !enabled()) clear();
       docking = nextDock;
+      stick.hidden = !docking;
       root.classList.toggle('mf-eva', Boolean(s.eva));
       find('.mf-pilot small').hidden = !docking;
       setProperty(sides[0], 'textContent', docking ? 'Fwd' : 'Q');

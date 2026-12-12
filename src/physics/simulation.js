@@ -91,6 +91,12 @@ export function simulateFlight(initialState) {
       state.maneuver = null;
       if (state.sasMode === 'maneuver') state.sasMode = 'stability';
     }
+    const aim = commands.navTarget;
+    if (aim && !state.dockingMode && Number.isFinite(aim.headingRad) && Number.isFinite(aim.pitchRad)) {
+      state.navTarget = { headingRad: aim.headingRad, pitchRad: aim.pitchRad };
+      state.sas = true;
+      state.sasMode = 'navsphere';
+    }
     if (commands.toggleSas) state.sas = !state.sas;
     if (commands.sasMode && (commands.sasMode !== 'maneuver' || state.maneuver)) {
       state.sas = true;

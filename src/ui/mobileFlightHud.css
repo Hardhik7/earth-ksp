@@ -99,3 +99,8 @@
 }
 .phone-flight.on-eva .mf-panel:has([data-page=menu]:not([hidden])) { display:block }
 .phone-flight .mf-panel #flight-launch-site { display:block; width:100%; max-width:none; margin:.35rem 0 }
+.mf-shell .mf-aim { top:var(--drawer-top); left:50%; transform:translateX(-50%); pointer-events:none;
+  color:#e7f3fa; background:var(--glass); border:var(--rim); border-radius:16px; padding:4px 9px;
+  opacity:0; transition:opacity .18s; white-space:nowrap }
+.mf-aim.visible { opacity:1 }
+.mf-aim.snapped { color:#9affbd }

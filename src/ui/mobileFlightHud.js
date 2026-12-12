@@ -21,11 +21,13 @@ export function createMobileFlightHud(root, controls, register, actions = {}) {
   shell.className = 'mf-shell';
   shell.innerHTML = `<div class="mf-top"><div>${button('data-fly="menu" aria-label="Menu"','≡')}${go('#map','Map')}
     ${go('[data-action=enter]','EVA')}${go('#open-vab','VAB / Recover')}</div><small></small></div>
+    <output class="mf-aim"></output>
     <output class="mf-toast" aria-live="polite"></output>
     <div class="mf-warp"><small>MET <output></output></small>${go('#warp-down','−')}<b>1×</b>${go('#warp-up','+')}
       ${button('data-pause aria-pressed="false"','Pause')}</div>
     <nav class="mf-rail">${panels.map(([id,icon,label]) =>
       button('data-fly="'+id+'" aria-label="'+label+'" title="'+label+'"',icon)).join('')}
+      ${button('data-sphere aria-label="Show Navsphere" aria-pressed="true" title="Show Navsphere"','&#9678;')}
       ${button('data-pod aria-label="Attitude locks" aria-expanded="false"','SAS')}</nav>
     <div class="mf-locks" hidden>${modes.map(([mode,label])=>button('data-lock="'+mode+'"',label)).join('')}</div>
     <section class="mf-panel"><header><b></b>${button('data-close aria-label="Close panel"','×')}</header>
@@ -37,6 +39,19 @@ export function createMobileFlightHud(root, controls, register, actions = {}) {
       <output></output><button class="mf-tab" aria-expanded="false">▲ NAVBALL ▲</button></div>${controlMarkup}`;
   root.append(shell);
   const pilot = bindFlightControls(root, controls, media, actions);
+  const sphereToggle = find('[data-sphere]'), pill = find('.mf-aim');
+  const navSphere = {
+    mobile: () => media.matches,
+    hidden: () => sphereToggle.getAttribute('aria-pressed') !== 'true',
+    readout(aim) {
+      pill.classList.toggle('visible', Boolean(aim));
+      if (!aim) return;
+      const degrees = rad => Math.round(rad * 180 / Math.PI);
+      const heading = String(degrees(aim.headingRad) % 360).padStart(3,'0'), pitch = degrees(aim.pitchRad);
+      pill.textContent = 'HDG ' + heading + '\u00b0 \u00b7 PIT ' + (pitch >= 0 ? '+' : '') + pitch + '\u00b0';
+      pill.classList.toggle('snapped', Boolean(aim.snapped));
+    },
+  };
   const preset = find('#orbit-preset'), pod = find('.mf-locks');
   const autopilot = find('[data-page=info] details:last-child');
   autopilot.insertAdjacentHTML('beforeend',go('#sas','Toggle SAS'));
@@ -95,7 +110,8 @@ export function createMobileFlightHud(root, controls, register, actions = {}) {
   function click(e) {
     if (!media.matches) return;
     const b=e.target.closest('button'); if (!b) return;
-    if (b.dataset.fly) show(Boolean(state.toggle(b.dataset.fly)));
+    if (b === sphereToggle) sphereToggle.setAttribute('aria-pressed', String(navSphere.hidden()));
+    else if (b.dataset.fly) show(Boolean(state.toggle(b.dataset.fly)));
     else if (b.matches('[data-close], .mission-drawer [data-action=close]')) show(false);
     else if (b.matches('.mf-tab')) {
       state.toggleNavball(); root.classList.toggle('mf-expanded',state.navball);
@@ -160,7 +176,7 @@ export function createMobileFlightHud(root, controls, register, actions = {}) {
     });
   }
   return Object.assign(update, {
-    applyAxes: pilot.apply, reset,
+    navSphere, applyAxes: pilot.apply, reset,
     isPaused: () => media.matches && paused && !actions.online?.(),
     dispose() {
       reset(); pilot.dispose(); root.removeEventListener('click',click);

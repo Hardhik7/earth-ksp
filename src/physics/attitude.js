@@ -2,7 +2,8 @@ import { attachedParts, poweredSegment } from '../rocket/feeds.js';
 import { dynamicPressure } from './atmosphere.js';
 import { moonAt } from './bodies.js';
 import { ORBIT_VELOCITY_ALTITUDE } from './constants.js';
-import { surfaceVelocity } from './earthFrame.js';
+import { targetDirection } from './navSphereMath.js';
+import { localFrame, surfaceVelocity } from './earthFrame.js';
 import { altitudeOf } from './state.js';
 import { add, cross, dot, length, rotate, scale, sub, unit, vec } from './vectors.js';
 
@@ -24,6 +25,9 @@ const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
 
 export function sasTargetVector(state) {
   const mode = state.sasMode;
+  if (mode === 'navsphere' && state.navTarget) {
+    return targetDirection(localFrame(state.position), state.navTarget.headingRad, state.navTarget.pitchRad);
+  }
   if (mode === 'stability') return unit(rotate(thrustAxis, state.holdAttitude ?? state.attitude));
   if (mode === 'maneuver') {
     const rem = state.maneuver?.remaining;
